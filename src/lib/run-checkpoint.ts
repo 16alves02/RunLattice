@@ -9,6 +9,7 @@ interface PersistRunStepCheckpointInput {
   stepResult: Prisma.InputJsonValue;
   output: Prisma.InputJsonValue;
   finishedAt?: Date;
+  enqueueContinuation?: boolean;
 }
 
 /**
@@ -53,7 +54,7 @@ export async function persistRunStepCheckpoint(
 
     // The continuation intent is committed atomically with the checkpoint.
     // A deterministic unique key prevents duplicate continuation rows.
-    if (input.nextNodeId !== null) {
+    if (input.enqueueContinuation === true && input.nextNodeId !== null) {
       await transaction.workflowRunContinuation.create({
         data: {
           runId: input.runId,
