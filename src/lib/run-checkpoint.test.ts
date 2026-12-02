@@ -10,7 +10,6 @@ describe("persistRunStepCheckpoint", () => {
       $queryRaw: queryRaw,
       workflowRunStep: { updateMany: stepUpdate },
       workflowRun: { updateMany: runUpdate },
-      workflowRunContinuation: { create: vi.fn() },
       workflowRunContinuation: { create: vi.fn().mockResolvedValue({}) },
     };
     const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
@@ -60,6 +59,7 @@ describe("persistRunStepCheckpoint", () => {
       $queryRaw: queryRaw,
       workflowRunStep: { updateMany: stepUpdate },
       workflowRun: { updateMany: runUpdate },
+      workflowRunContinuation: { create: vi.fn() },
     };
     const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
 
