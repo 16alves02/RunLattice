@@ -46,7 +46,13 @@ export async function recoverStaleWorkflowRuns(
     });
     if (recovered.count === 0) return 0;
 
-    const recoveredIds = runIds.slice(0, recovered.count);
+    const recoveredRuns = await transaction.workflowRun.findMany({
+      where: { id: { in: runIds }, status: "FAILED", finishedAt: now },
+      select: { id: true },
+    });
+    const recoveredIds = recoveredRuns.map((run) => run.id);
+    if (recoveredIds.length === 0) return 0;
+
     await transaction.workflowRunStep.updateMany({
       where: { runId: { in: recoveredIds }, status: "RUNNING", kind: "action" },
       data: {
