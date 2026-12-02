@@ -1,4 +1,5 @@
 import { Queue, Worker, type Job } from "bullmq";
+import type { WorkflowRunPublisher } from "../src/lib/queue-contract";
 import { randomUUID } from "node:crypto";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { decryptSecret, encryptSecret } from "../src/lib/secrets";
@@ -466,6 +467,19 @@ async function executeAction(node: WorkflowDefinition["nodes"][number], organiza
 
 const dispatchQueue = new Queue<WorkflowJob>("workflow-runs", { connection });
 
+// BullMQ is the current adapter. The outbox only depends on the publisher contract,
+// allowing a PostgreSQL-backed queue adapter to replace this without changing dispatch logic.
+const workflowRunPublisher: WorkflowRunPublisher = {
+  async publish(message) {
+    await dispatchQueue.add("execute-workflow", message, {
+      jobId: message.runId,
+      attempts: 1,
+      removeOnComplete: 500,
+      removeOnFail: 1000,
+    });
+  },
+};
+
 const workerHeartbeatKey = "runlattice:worker:heartbeat";
 async function refreshWorkerHeartbeat() {
   try {
@@ -774,7 +788,7 @@ worker.on("error", (error) => console.error(`[worker] worker error: ${error.mess
 
 async function dispatchOutbox() {
   try {
-    const count = await dispatchPendingWorkflowRuns(prisma, dispatchQueue);
+    const count = await dispatchPendingWorkflowRuns(prisma, workflowRunPublisher);
     if (count > 0) console.info(`[worker] dispatched ${count} workflow run(s) from outbox`);
   } catch (error) {
     console.error("[worker] Outbox dispatch failed:", error instanceof Error ? error.message : "Unknown error");
