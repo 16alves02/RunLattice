@@ -186,3 +186,16 @@ Until the new architecture passes all acceptance tests, Railway Web, Worker, Red
 - The migration SQL has been committed to the branch only; it has not been applied to any Supabase database.
 
 The checkpoint changes are groundwork, not a completed resumable execution engine. Do not merge this branch or cut over production until the listed checks and the remaining recovery/consumer work are complete.
+
+### Stale-run recovery hardening
+
+- Reworked stale-run recovery to select expired RUNNING rows with `FOR UPDATE SKIP LOCKED`.
+- Run state transition and step-ledger reconciliation now execute in the same PostgreSQL transaction.
+- Interrupted external action steps become `OUTCOME_UNKNOWN`; interrupted non-action steps become `FAILED`.
+- Added focused tests for successful recovery, no stale candidates, and a zero-row transition.
+- Recovery still deliberately fails stale runs rather than automatically resuming them. Resumable continuation is not implemented yet.
+
+### Validation status
+
+- Static source review only; no tests, Prisma generation, typecheck, lint, integration suite or build has been executed.
+- Do not deploy or merge based on these changes until local/CI validation and recovery race tests pass.
