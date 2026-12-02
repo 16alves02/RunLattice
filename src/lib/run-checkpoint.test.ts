@@ -1,0 +1,71 @@
+import { describe, expect, it, vi } from "vitest";
+import { persistRunStepCheckpoint } from "@/lib/run-checkpoint";
+
+describe("persistRunStepCheckpoint", () => {
+  it("writes the completed step and next cursor in one transaction", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "run-1" }]);
+    const stepUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const runUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRunStep: { updateMany: stepUpdate },
+      workflowRun: { updateMany: runUpdate },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+    const finishedAt = new Date("2026-12-02T19:00:00.000Z");
+
+    const result = await persistRunStepCheckpoint(database as never, {
+      runId: "run-1",
+      leaseToken: "lease-1",
+      stepId: "step-1",
+      nextNodeId: "node-2",
+      executionContext: { steps: { "node-1": { ok: true } } },
+      stepResult: { ok: true },
+      output: { executionMode: "LIVE", steps: [] },
+      finishedAt,
+    });
+
+    expect(result).toBe(true);
+    expect(database.$transaction).toHaveBeenCalledOnce();
+    expect(queryRaw).toHaveBeenCalledOnce();
+    expect(stepUpdate).toHaveBeenCalledWith({
+      where: { id: "step-1", runId: "run-1", status: "RUNNING" },
+      data: { status: "SUCCEEDED", finishedAt, result: { ok: true } },
+    });
+    expect(runUpdate).toHaveBeenCalledWith({
+      where: { id: "run-1", status: "RUNNING", leaseToken: "lease-1" },
+      data: {
+        currentNodeId: "node-2",
+        executionContext: { steps: { "node-1": { ok: true } } },
+        output: { executionMode: "LIVE", steps: [] },
+        heartbeatAt: finishedAt,
+      },
+    });
+  });
+
+  it("does not write a step when the lease is no longer owned", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const stepUpdate = vi.fn();
+    const runUpdate = vi.fn();
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRunStep: { updateMany: stepUpdate },
+      workflowRun: { updateMany: runUpdate },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+
+    const result = await persistRunStepCheckpoint(database as never, {
+      runId: "run-1",
+      leaseToken: "expired-lease",
+      stepId: "step-1",
+      nextNodeId: null,
+      executionContext: { steps: {} },
+      stepResult: {},
+      output: { executionMode: "LIVE", steps: [] },
+    });
+
+    expect(result).toBe(false);
+    expect(stepUpdate).not.toHaveBeenCalled();
+    expect(runUpdate).not.toHaveBeenCalled();
+  });
+});
