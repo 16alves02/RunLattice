@@ -25,6 +25,7 @@ describe("stale workflow run recovery", () => {
     expect(count).toBe(2);
     expect(database.$transaction).toHaveBeenCalledOnce();
     expect(queryRaw).toHaveBeenCalledOnce();
+    expect(queryRaw.mock.calls[0][0].join("")).toContain("FOR UPDATE SKIP LOCKED");
     expect(runUpdateMany).toHaveBeenCalledWith({
       where: { id: { in: ["run-1", "run-2"] }, status: "RUNNING", heartbeatAt: { lt: staleBefore } },
       data: {
