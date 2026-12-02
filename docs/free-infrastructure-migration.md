@@ -199,3 +199,14 @@ The checkpoint changes are groundwork, not a completed resumable execution engin
 
 - Static source review only; no tests, Prisma generation, typecheck, lint, integration suite or build has been executed.
 - Do not deploy or merge based on these changes until local/CI validation and recovery race tests pass.
+### Second-pass implementation review
+
+A follow-up source review identified an important gap that must be resolved before claiming resumability:
+
+- `currentNodeId` and `executionContext` are currently written by the checkpoint helper, but the BullMQ worker does not read either field when starting a job. It still initializes execution at the trigger node and rebuilds an empty step context from `run.input`.
+- Stale-run recovery intentionally transitions abandoned runs to `FAILED`; it does not enqueue a continuation. Therefore checkpoints currently provide an atomic execution record, not automatic resume.
+- `WorkflowRunOutbox.runId` is currently unique and represents one initial run intent. A per-node continuation design needs a separate idempotency key/message identity and message type/cursor; simply adding another outbox row per run would violate the current uniqueness constraint.
+- The BullMQ publisher was extracted into `src/lib/bullmq-publisher.ts` and given focused adapter tests. Recovery tests now also assert the `FOR UPDATE SKIP LOCKED` row-lock clause.
+- The outbox publish-then-ack crash window remains. Provider-neutral interfaces do not make enqueue and acknowledgement atomic; the PGMQ implementation must solve this with a PostgreSQL transaction and a stable message deduplication key.
+
+Consequently, do not describe the current branch as resumable yet. The next implementation unit is the persisted continuation-message contract and schema, followed by a worker that claims and executes exactly one node per message. Only then should recovery re-enqueue safe internal steps; interrupted external actions must remain `OUTCOME_UNKNOWN`.
