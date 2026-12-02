@@ -1,0 +1,167 @@
+# Free Infrastructure Migration: Compatibility Audit and Implementation Plan
+
+## Status
+
+- Working branch: `migration/free-infrastructure-audit`
+- Production: unchanged
+- Railway Web, Worker, and Redis: retain until migration acceptance criteria pass
+- Supabase extensions: inspected only; `pgmq`, `pg_cron`, and `pg_net` are available but not installed
+- This document records the compatibility findings before implementation. It does not authorize production changes or resource deletion.
+
+## Executive decision
+
+The migration is feasible, but it is not a drop-in replacement.
+
+1. BullMQ/Redis can be replaced by PostgreSQL-backed PGMQ only after replacing the current Node worker lifecycle, scheduler, and queue semantics.
+2. The Next.js App Router application can be deployed through the Cloudflare OpenNext adapter, but the current Prisma singleton and Node-oriented worker cannot be moved unchanged.
+3. A free-tier deployment can support an initial controlled workload, subject to strict quotas, bounded execution time, email-provider restrictions, Supabase project pausing, and external API costs.
+
+## Verified current implementation
+
+### Queue and dispatch
+
+- `src/lib/queue.ts` creates a BullMQ `workflow-runs` queue using `REDIS_URL`.
+- `src/lib/outbox.ts` reads up to 25 undispatched `WorkflowRunOutbox` records in creation order, adds BullMQ jobs using `runId` as deterministic `jobId`, then marks the outbox row dispatched.
+- The outbox dispatcher currently runs every 2 seconds in `worker/index.ts`.
+- The outbox pattern is a useful durable intent record, but its current dispatch operation is not an atomic PostgreSQL-to-PGMQ transaction. The new implementation must explicitly handle the crash window between publishing a message and marking the outbox row dispatched.
+
+### Execution worker
+
+- `worker/index.ts` is a long-lived Node.js process using BullMQ `Worker`, Prisma Client, Node `crypto`, `Buffer`, timers, process signal handlers, and `job.updateProgress()`.
+- Current BullMQ worker concurrency is 10.
+- Workspace plan concurrency is separately enforced with a PostgreSQL advisory transaction lock and a count of active runs.
+- A run is claimed by changing `QUEUED` to `RUNNING` and assigning a random `leaseToken`.
+- A heartbeat is written every 20 seconds. Stale runs are recovered after a 5-minute heartbeat timeout.
+- The workflow is executed sequentially in one worker invocation. Each node creates a `WorkflowRunStep` ledger row and checks lease ownership before execution.
+- External action timeouts include 10 seconds for Discord and 15 seconds for Slack/Gmail/Google Sheets operations.
+- Unknown external outcomes are deliberately not replayed automatically. The replacement must preserve this safety property.
+- When workspace concurrency is exhausted, BullMQ currently requeues the run with a 5-second delay. A replacement must provide bounded delayed retry without a hot polling loop.
+
+### Scheduling
+
+- `src/lib/schedule.ts` uses BullMQ Job Schedulers with cron expression and IANA timezone.
+- `worker/index.ts` synchronizes all active scheduled workflows on startup and every 60 seconds.
+- Scheduled jobs create quota-bound `WorkflowRun` records and associated outbox rows.
+- A replacement must preserve timezone/DST behavior, schedule edits/deactivation, quota admission, and duplicate prevention. A single global cron tick must not create duplicate runs after retries or overlapping invocations.
+
+### Existing persistence and reliability primitives
+
+The Prisma schema already includes:
+- `WorkflowRun` with status, input/output, heartbeat, and lease token.
+- `WorkflowRunOutbox` with unique run ID, dispatch timestamp, attempt count, and last error.
+- `WorkflowRunStep` with unique (run, node, attempt) and persisted step result.
+- `WebhookDelivery` with unique (workflow, delivery ID).
+
+Existing helpers:
+- `src/lib/run-lease.ts` serializes lease validation and step creation with a row lock.
+- `src/lib/run-recovery.ts` marks stale runs failed and marks an interrupted external action as `OUTCOME_UNKNOWN`, without replaying it.
+- `src/lib/run-quota.ts` enforces monthly quota when creating runs.
+
+These should be retained or deliberately replaced with equivalent transactional guarantees, not bypassed.
+
+## Target architecture
+
+- Cloudflare Workers + OpenNext: Next.js web application and request/response APIs.
+- Supabase PostgreSQL: primary relational database.
+- Supabase Queues (PGMQ): durable queue storage.
+- Supabase Cron: periodic schedule and recovery dispatcher, not a per-run two-second polling loop.
+- Supabase Edge Functions: bounded queue consumption / workflow-step execution, subject to runtime compatibility tests.
+- Resend: optional transactional email provider; production email still requires a verified sender/domain.
+- Stripe and user-connected provider APIs remain external integrations, with their own usage limits and fees.
+
+## Critical design constraint: execution must become resumable
+
+The current worker executes an entire workflow in one Node process. Supabase Edge Functions have bounded execution time and do not provide a permanently running worker process.
+
+Before switching queue providers, refactor execution into bounded, persisted units:
+1. Claim a queued run transactionally and acquire a lease.
+2. Load and validate the workflow definition.
+3. Execute at most one node (or a strictly bounded small batch) per invocation.
+4. Persist the step result and next execution cursor atomically.
+5. Enqueue or schedule the next continuation.
+6. Release/renew the lease and heartbeat.
+7. Mark terminal status only after all nodes complete.
+8. Treat an interrupted external action as outcome-unknown unless the provider supports a safe idempotency key.
+
+This is a material execution-engine refactor. It is not safe to port the current `worker/index.ts` wholesale into an Edge Function.
+
+## Cloudflare compatibility work
+
+The current web application uses Next.js 16.4.5, React 19, Prisma 6.7, and Better Auth 1.7.
+
+Required proof-of-compatibility tasks:
+- Add and configure the OpenNext Cloudflare adapter and Wrangler configuration.
+- Generate a Cloudflare-compatible Prisma client and use a supported PostgreSQL connection strategy (evaluate Hyperdrive and Prisma's PostgreSQL driver adapter).
+- Remove reliance on a process-global Prisma singleton where the Cloudflare runtime requires request-scoped bindings/clients.
+- Verify Better Auth Prisma adapter behavior, session cookies, trusted origins, password hashing, rate limiting, organization plugin, and two-factor flows on the actual Workers runtime.
+- Audit Node built-ins, native modules, image optimization, filesystem assumptions, and package bundle size.
+- Run a production OpenNext build and deploy a non-production preview before considering production cutover.
+
+A successful Next.js build alone is insufficient. Runtime smoke tests are required.
+
+## Free-tier guardrails
+
+- Do not use a two-second scheduled invocation for outbox dispatch; it creates excessive invocation volume.
+- Use batched, bounded queue consumers and a slower periodic recovery tick.
+- Keep each Edge Function invocation within its CPU and wall-clock limits. Persist continuation state rather than keeping a workflow alive.
+- Set explicit per-workspace limits for queued runs, concurrent runs, execution duration, step count, payload size, and monthly usage.
+- Add retention/cleanup policies for completed runs, steps, queue messages, webhook deliveries, and logs to protect database storage.
+- Plan for Supabase Free inactivity pausing and lack of automatic backups; define manual export/backup procedure.
+- Do not claim production email signup works until a verified sender and deliverability test exist.
+- AI must remain BYOK or disabled unless a funded provider budget is explicitly approved.
+- Stripe transaction fees and third-party API quotas are not infrastructure-free.
+
+## Required acceptance tests before cutover
+
+### Queue and execution
+- Manual run is delivered once under normal operation.
+- Duplicate outbox dispatch does not create duplicate execution.
+- Crash after message publish but before outbox acknowledgement is safe.
+- Concurrent consumers cannot claim the same run.
+- Workspace concurrency limits are enforced across simultaneous invocations.
+- A run progresses through multiple nodes using persisted continuation state.
+- Condition true/false branches behave identically to the current engine.
+- Delayed capacity retry is bounded and does not spin.
+- Failed steps persist the same useful diagnostics.
+- Stale lease recovery marks interrupted external actions outcome-unknown and never silently replays them.
+- Cancellation and workflow deactivation are respected.
+
+### Scheduling and webhooks
+- Cron timezone and daylight-saving transitions are correct.
+- Editing/deactivating a schedule invalidates the previous schedule.
+- Overlapping scheduler invocations do not create duplicate runs.
+- Schedule-created runs still enforce plan quotas.
+- Signed webhook timestamp/HMAC validation remains unchanged.
+- Duplicate webhook delivery IDs remain idempotent.
+- Oversized or invalid webhook payloads remain rejected.
+
+### Integrations and authentication
+- Discord, Slack, Gmail, Google Sheets read/write, and HTTP actions pass integration tests.
+- OAuth refresh and rotated Slack refresh-token persistence remain correct.
+- Encrypted credentials remain isolated by organization.
+- Better Auth signup, sign-in, session refresh, sign-out, password reset, email verification, organization membership, and 2FA pass on Cloudflare.
+- Rate limits and trusted origins are verified in the deployed runtime.
+
+### Cloudflare runtime
+- OpenNext production build succeeds.
+- Worker bundle is within the applicable free-tier size limit.
+- Login, dashboard, workflow editor, API routes, webhook route, and health route pass smoke tests.
+- Prisma connection reuse and pool behavior are load-tested.
+- No unsupported Node API or native dependency is reached at runtime.
+
+## Migration order
+
+1. Preserve the current production deployment and keep Redis available.
+2. Extract workflow execution from the BullMQ worker into a runtime-neutral, testable execution service.
+3. Add persisted execution cursor/continuation state and tests before changing queue technology.
+4. Implement PGMQ enqueue/consume/ack/retry semantics and transactional idempotency.
+5. Replace BullMQ scheduling with database-backed schedule records plus Supabase Cron dispatcher.
+6. Run queue, execution, schedule, webhook, and integration tests against a non-production Supabase schema/project.
+7. Prepare OpenNext/Cloudflare compatibility changes independently.
+8. Deploy a non-production Cloudflare preview and verify Better Auth + Prisma.
+9. Run end-to-end tests across the full target architecture.
+10. Only after explicit acceptance: migrate production data/configuration, switch traffic, observe, then remove Railway services and Redis last.
+
+## Rollback rule
+
+Until the new architecture passes all acceptance tests, Railway Web, Worker, Redis, their environment variables, and the Redis volume must remain intact. No production extension activation, database migration, credential rotation, service deletion, or volume deletion is part of this audit commit.
