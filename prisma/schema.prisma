@@ -192,6 +192,8 @@ model WorkflowRun {
   finishedAt  DateTime?
   heartbeatAt DateTime?
   leaseToken  String?
+  currentNodeId String?
+  executionContext Json?
   createdAt   DateTime    @default(now())
   workflow    Workflow    @relation(fields: [workflowId], references: [id], onDelete: Cascade)
   outboxEvent WorkflowRunOutbox?
