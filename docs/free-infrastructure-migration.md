@@ -210,3 +210,13 @@ A follow-up source review identified an important gap that must be resolved befo
 - The outbox publish-then-ack crash window remains. Provider-neutral interfaces do not make enqueue and acknowledgement atomic; the PGMQ implementation must solve this with a PostgreSQL transaction and a stable message deduplication key.
 
 Consequently, do not describe the current branch as resumable yet. The next implementation unit is the persisted continuation-message contract and schema, followed by a worker that claims and executes exactly one node per message. Only then should recovery re-enqueue safe internal steps; interrupted external actions must remain `OUTCOME_UNKNOWN`.
+
+### Persisted continuation intent (foundation only)
+
+- Added `WorkflowRunContinuation`, with a unique deterministic `dedupeKey`, target `nodeId`, dispatch metadata, and a relation to `WorkflowRun`.
+- `persistRunStepCheckpoint` now creates the next-node continuation record in the same PostgreSQL transaction as the successful step ledger update and run cursor/context update.
+- If continuation creation fails, the transaction rolls back the checkpoint too; if the lease is lost, no continuation is created.
+- Added a focused unit-test assertion for the continuation record and an additive migration under `prisma/migrations/20261202193000_add_workflow_run_continuations/`.
+- This is only durable continuation intent. No dispatcher or consumer reads `WorkflowRunContinuation` yet, and the worker still executes full workflows in one BullMQ job. Do not call this resumable or deploy it yet.
+
+Validation remains static review only; the new migration has not been applied and tests/typecheck/build have not been run.
