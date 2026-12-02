@@ -6,22 +6,27 @@ import {
 } from "@/lib/run-recovery";
 
 describe("stale workflow run recovery", () => {
-  it("marks only RUNNING runs with expired heartbeats as failed", async () => {
-    const updateMany = vi.fn().mockResolvedValue({ count: 2 });
-    const findMany = vi.fn().mockResolvedValue([{ id: "run-1" }, { id: "run-2" }]);
-    const stepUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const database = { workflowRun: { findMany, updateMany }, workflowRunStep: { updateMany: stepUpdateMany } };
+  it("atomically fails stale runs and reconciles interrupted steps", async () => {
     const now = new Date("2026-11-05T16:00:00.000Z");
+    const staleBefore = new Date(now.getTime() - STALE_RUN_HEARTBEAT_TIMEOUT_MS);
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "run-1" }, { id: "run-2" }]);
+    const runUpdateMany = vi.fn().mockResolvedValue({ count: 2 });
+    const runFindMany = vi.fn().mockResolvedValue([{ id: "run-1" }, { id: "run-2" }]);
+    const stepUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
+      workflowRunStep: { updateMany: stepUpdateMany },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
 
     const count = await recoverStaleWorkflowRuns(database as never, now);
 
     expect(count).toBe(2);
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
-        id: { in: ["run-1", "run-2"] },
-        status: "RUNNING",
-        heartbeatAt: { lt: new Date(now.getTime() - STALE_RUN_HEARTBEAT_TIMEOUT_MS) },
-      },
+    expect(database.$transaction).toHaveBeenCalledOnce();
+    expect(queryRaw).toHaveBeenCalledOnce();
+    expect(runUpdateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["run-1", "run-2"] }, status: "RUNNING", heartbeatAt: { lt: staleBefore } },
       data: {
         status: "FAILED",
         error: STALE_RUN_ERROR,
@@ -30,7 +35,10 @@ describe("stale workflow run recovery", () => {
         leaseToken: null,
       },
     });
-    expect(stepUpdateMany).toHaveBeenCalledTimes(2);
+    expect(runFindMany).toHaveBeenCalledWith({
+      where: { id: { in: ["run-1", "run-2"] }, status: "FAILED", finishedAt: now },
+      select: { id: true },
+    });
     expect(stepUpdateMany).toHaveBeenNthCalledWith(1, {
       where: { runId: { in: ["run-1", "run-2"] }, status: "RUNNING", kind: "action" },
       data: {
@@ -49,45 +57,40 @@ describe("stale workflow run recovery", () => {
     });
   });
 
-  it("does not query or update steps when no stale run is found", async () => {
-    const findMany = vi.fn().mockResolvedValue([]);
-    const updateMany = vi.fn();
+  it("does not update anything when no stale run is found", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const runUpdateMany = vi.fn();
+    const runFindMany = vi.fn();
     const stepUpdateMany = vi.fn();
-    const database = {
-      workflowRun: { findMany, updateMany },
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
       workflowRunStep: { updateMany: stepUpdateMany },
     };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
 
     await expect(recoverStaleWorkflowRuns(database as never)).resolves.toBe(0);
 
-    expect(updateMany).not.toHaveBeenCalled();
+    expect(runUpdateMany).not.toHaveBeenCalled();
+    expect(runFindMany).not.toHaveBeenCalled();
     expect(stepUpdateMany).not.toHaveBeenCalled();
   });
 
-  it("does not update steps when another worker has already claimed the stale runs", async () => {
-    const findMany = vi.fn().mockResolvedValue([{ id: "run-1" }]);
-    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+  it("does not reconcile steps if no run was transitioned", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "run-1" }]);
+    const runUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const runFindMany = vi.fn();
     const stepUpdateMany = vi.fn();
-    const database = {
-      workflowRun: { findMany, updateMany },
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
       workflowRunStep: { updateMany: stepUpdateMany },
     };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
 
     await expect(recoverStaleWorkflowRuns(database as never)).resolves.toBe(0);
 
-    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(runFindMany).not.toHaveBeenCalled();
     expect(stepUpdateMany).not.toHaveBeenCalled();
-  });
-
-  it("does not replay interrupted runs", async () => {
-    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
-    const findMany = vi.fn().mockResolvedValue([{ id: "run-1" }]);
-    const database = { workflowRun: { findMany, updateMany }, workflowRunStep: { updateMany: vi.fn() } };
-
-    await recoverStaleWorkflowRuns(database as never);
-
-    expect(updateMany).toHaveBeenCalledTimes(1);
-    expect(updateMany.mock.calls[0][0]).not.toHaveProperty("data.attempts");
-    expect(updateMany.mock.calls[0][0].data.status).toBe("FAILED");
   });
 });
