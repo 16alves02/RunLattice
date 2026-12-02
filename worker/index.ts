@@ -1,5 +1,5 @@
 import { Queue, Worker, type Job } from "bullmq";
-import type { WorkflowRunPublisher } from "../src/lib/queue-contract";
+import { createBullMqWorkflowRunPublisher } from "../src/lib/bullmq-publisher";
 import { randomUUID } from "node:crypto";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { decryptSecret, encryptSecret } from "../src/lib/secrets";
@@ -468,18 +468,8 @@ async function executeAction(node: WorkflowDefinition["nodes"][number], organiza
 
 const dispatchQueue = new Queue<WorkflowJob>("workflow-runs", { connection });
 
-// BullMQ is the current adapter. The outbox only depends on the publisher contract,
-// allowing a PostgreSQL-backed queue adapter to replace this without changing dispatch logic.
-const workflowRunPublisher: WorkflowRunPublisher = {
-  async publish(message) {
-    await dispatchQueue.add("execute-workflow", message, {
-      jobId: message.runId,
-      attempts: 1,
-      removeOnComplete: 500,
-      removeOnFail: 1000,
-    });
-  },
-};
+// BullMQ remains the active provider; its adapter is tested independently.
+const workflowRunPublisher = createBullMqWorkflowRunPublisher(dispatchQueue);
 
 const workerHeartbeatKey = "runlattice:worker:heartbeat";
 async function refreshWorkerHeartbeat() {
