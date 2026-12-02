@@ -735,6 +735,7 @@ const worker = new Worker<WorkflowJob>("workflow-runs", async (job: Job<Workflow
           finishedAt,
         });
         if (!checkpointed) throw new Error("Execution lease was lost while saving the completed step.");
+        currentNode = nextNode;
       } catch (error) {
         const safeMessage = error instanceof Error ? error.message : "The workflow step failed.";
         await prisma.workflowRunStep.update({
@@ -756,7 +757,6 @@ const worker = new Worker<WorkflowJob>("workflow-runs", async (job: Job<Workflow
         throw new Error(safeMessage);
       }
 
-      currentNode = nextNode;
     }
 
     const output = {
