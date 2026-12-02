@@ -10,6 +10,8 @@ describe("persistRunStepCheckpoint", () => {
       $queryRaw: queryRaw,
       workflowRunStep: { updateMany: stepUpdate },
       workflowRun: { updateMany: runUpdate },
+      workflowRunContinuation: { create: vi.fn() },
+      workflowRunContinuation: { create: vi.fn().mockResolvedValue({}) },
     };
     const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
     const finishedAt = new Date("2026-12-02T19:00:00.000Z");
@@ -31,6 +33,13 @@ describe("persistRunStepCheckpoint", () => {
     expect(stepUpdate).toHaveBeenCalledWith({
       where: { id: "step-1", runId: "run-1", status: "RUNNING" },
       data: { status: "SUCCEEDED", finishedAt, result: { ok: true } },
+    });
+    expect(transaction.workflowRunContinuation.create).toHaveBeenCalledWith({
+      data: {
+        runId: "run-1",
+        nodeId: "node-2",
+        dedupeKey: "run-1:step-1:node-2",
+      },
     });
     expect(runUpdate).toHaveBeenCalledWith({
       where: { id: "run-1", status: "RUNNING", leaseToken: "lease-1" },
@@ -67,5 +76,6 @@ describe("persistRunStepCheckpoint", () => {
     expect(result).toBe(false);
     expect(stepUpdate).not.toHaveBeenCalled();
     expect(runUpdate).not.toHaveBeenCalled();
+    expect(transaction.workflowRunContinuation.create).not.toHaveBeenCalled();
   });
 });
