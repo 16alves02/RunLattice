@@ -24,6 +24,7 @@ describe("persistRunStepCheckpoint", () => {
       stepResult: { ok: true },
       output: { executionMode: "LIVE", steps: [] },
       finishedAt,
+      enqueueContinuation: true,
     });
 
     expect(result).toBe(true);
