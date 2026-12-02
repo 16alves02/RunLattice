@@ -723,6 +723,9 @@ const worker = new Worker<WorkflowJob>("workflow-runs", async (job: Job<Workflow
           stepResult: (persistedResult ?? {}) as Prisma.InputJsonValue,
           output: { executionMode: "LIVE", steps: serializeSteps(steps) },
           finishedAt,
+          // The legacy worker still runs the entire workflow inline. Do not enqueue
+          // continuation records until the one-node-per-message consumer is active.
+          enqueueContinuation: false,
         });
         if (!checkpointed) throw new Error("Execution lease was lost while saving the completed step.");
         currentNode = nextNode;
