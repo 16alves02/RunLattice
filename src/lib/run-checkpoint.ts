@@ -51,6 +51,18 @@ export async function persistRunStepCheckpoint(
       throw new Error("Execution lease changed while persisting a step checkpoint.");
     }
 
+    // The continuation intent is committed atomically with the checkpoint.
+    // A deterministic unique key prevents duplicate continuation rows.
+    if (input.nextNodeId !== null) {
+      await transaction.workflowRunContinuation.create({
+        data: {
+          runId: input.runId,
+          nodeId: input.nextNodeId,
+          dedupeKey: `${input.runId}:${input.stepId}:${input.nextNodeId}`,
+        },
+      });
+    }
+
     return true;
   });
 }
