@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 
-type RunRecoveryDatabase = Pick<PrismaClient, "workflowRun" | "workflowRunStep">;
+type RunRecoveryDatabase = Pick<PrismaClient, "$transaction">;
 
 export const STALE_RUN_HEARTBEAT_TIMEOUT_MS = 5 * 60_000;
 
@@ -8,60 +8,62 @@ export const STALE_RUN_ERROR =
   "Execution was interrupted after its worker heartbeat expired. The outcome of an external action may be unknown; the run was not retried automatically.";
 
 /**
- * Marks abandoned runs as failed without replaying external actions. Any action
- * step left running is marked outcome-unknown rather than assumed to have failed.
+ * Recovers abandoned runs and reconciles their running steps in one transaction.
+ * Row locks serialize this operation with lease acquisition, step creation and checkpoints.
+ * External actions are never replayed: interrupted action steps become OUTCOME_UNKNOWN.
  */
 export async function recoverStaleWorkflowRuns(
   database: RunRecoveryDatabase,
   now = new Date(),
 ): Promise<number> {
   const staleBefore = new Date(now.getTime() - STALE_RUN_HEARTBEAT_TIMEOUT_MS);
-  const candidates = await database.workflowRun.findMany({
-    where: { status: "RUNNING", heartbeatAt: { lt: staleBefore } },
-    select: { id: true },
-  });
-  if (candidates.length === 0) return 0;
 
-  const result = await database.workflowRun.updateMany({
-    where: {
-      id: { in: candidates.map((run) => run.id) },
-      status: "RUNNING",
-      heartbeatAt: { lt: staleBefore },
-    },
-    data: {
-      status: "FAILED",
-      error: STALE_RUN_ERROR,
-      finishedAt: now,
-      heartbeatAt: null,
-      leaseToken: null,
-    },
-  });
+  return database.$transaction(async (transaction) => {
+    const candidates = await transaction.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM "WorkflowRun"
+      WHERE "status" = 'RUNNING'
+        AND "heartbeatAt" < ${staleBefore}
+      ORDER BY "heartbeatAt" ASC
+      FOR UPDATE SKIP LOCKED
+    `;
+    if (candidates.length === 0) return 0;
 
-  if (result.count > 0) {
-    const recovered = await database.workflowRun.findMany({
+    const runIds = candidates.map((run) => run.id);
+    const recovered = await transaction.workflowRun.updateMany({
       where: {
-        id: { in: candidates.map((run) => run.id) },
+        id: { in: runIds },
+        status: "RUNNING",
+        heartbeatAt: { lt: staleBefore },
+      },
+      data: {
+        status: "FAILED",
+        error: STALE_RUN_ERROR,
+        finishedAt: now,
+        heartbeatAt: null,
+        leaseToken: null,
+      },
+    });
+    if (recovered.count === 0) return 0;
+
+    const recoveredIds = runIds.slice(0, recovered.count);
+    await transaction.workflowRunStep.updateMany({
+      where: { runId: { in: recoveredIds }, status: "RUNNING", kind: "action" },
+      data: {
+        status: "OUTCOME_UNKNOWN",
+        finishedAt: now,
+        error: "The worker stopped during an external action; delivery may have occurred.",
+      },
+    });
+    await transaction.workflowRunStep.updateMany({
+      where: { runId: { in: recoveredIds }, status: "RUNNING", kind: { not: "action" } },
+      data: {
         status: "FAILED",
         finishedAt: now,
+        error: "The worker stopped before this step completed.",
       },
-      select: { id: true },
     });
-    const runIds = recovered.map((run) => run.id);
-    if (runIds.length > 0) {
-      await database.workflowRunStep.updateMany({
-        where: { runId: { in: runIds }, status: "RUNNING", kind: "action" },
-        data: {
-          status: "OUTCOME_UNKNOWN",
-          finishedAt: now,
-          error: "The worker stopped during an external action; delivery may have occurred.",
-        },
-      });
-      await database.workflowRunStep.updateMany({
-        where: { runId: { in: runIds }, status: "RUNNING", kind: { not: "action" } },
-        data: { status: "FAILED", finishedAt: now, error: "The worker stopped before this step completed." },
-      });
-    }
-  }
 
-  return result.count;
+    return recovered.count;
+  });
 }
