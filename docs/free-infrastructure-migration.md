@@ -165,3 +165,24 @@ A successful Next.js build alone is insufficient. Runtime smoke tests are requir
 ## Rollback rule
 
 Until the new architecture passes all acceptance tests, Railway Web, Worker, Redis, their environment variables, and the Redis volume must remain intact. No production extension activation, database migration, credential rotation, service deletion, or volume deletion is part of this audit commit.
+
+## Implementation progress (2026-12-02)
+
+### Completed on the migration branch
+
+- Added `WorkflowRunPublisher` as a provider-neutral queue boundary.
+- Decoupled outbox dispatch from the BullMQ API; the current BullMQ worker is now an adapter behind that boundary.
+- Added nullable `WorkflowRun.currentNodeId` and `WorkflowRun.executionContext` fields with a dedicated additive migration.
+- Added `persistRunStepCheckpoint`, which locks the run row, verifies the lease, and persists the completed step plus the next node/context/output in one database transaction.
+- Updated the current worker to use the atomic checkpoint helper after each successful node.
+- Added focused unit tests for successful checkpoint persistence and lease-loss rejection.
+
+### Not yet completed / not yet verified
+
+- The worker still executes the complete workflow in one BullMQ job; it does not yet resume from `currentNodeId`.
+- Stale-run recovery still marks interrupted runs failed; resumable recovery and attempt numbering are not implemented.
+- No PGMQ publisher/consumer or Supabase Cron dispatcher has been implemented.
+- No Prisma generation, TypeScript check, lint, unit test, integration test, or production build has been executed in this environment. GitHub Actions are intentionally not triggered because the repository has no Actions budget.
+- The migration SQL has been committed to the branch only; it has not been applied to any Supabase database.
+
+The checkpoint changes are groundwork, not a completed resumable execution engine. Do not merge this branch or cut over production until the listed checks and the remaining recovery/consumer work are complete.
