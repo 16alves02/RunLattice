@@ -5,6 +5,7 @@ import { PrismaClient, type Prisma } from "@prisma/client";
 import { decryptSecret, encryptSecret } from "../src/lib/secrets";
 import { recoverStaleWorkflowRuns } from "../src/lib/run-recovery";
 import { createRunStepIfLeaseOwned } from "../src/lib/run-lease";
+import { persistRunStepCheckpoint } from "../src/lib/run-checkpoint";
 import { dispatchPendingWorkflowRuns } from "../src/lib/outbox";
 import { createQuotaBoundWorkflowRun } from "../src/lib/run-quota";
 import { PLAN_LIMITS, resolveEntitledPlan } from "../src/lib/billing-core";
@@ -713,18 +714,27 @@ const worker = new Worker<WorkflowJob>("workflow-runs", async (job: Job<Workflow
           && "responseValue" in result
           ? toPersistableHttpActionResult(result as { httpStatus: number; responseValue?: string | number | boolean | null })
           : result;
-        await prisma.workflowRunStep.update({
-          where: { id: ledgerStep.id, run: { is: { status: "RUNNING", leaseToken } } },
-          data: { status: "SUCCEEDED", finishedAt: new Date(), result: persistedResult ?? {} },
-        });
+        const finishedAt = new Date();
         steps.push({
           nodeId: node.id,
           title: node.title,
           status: "SUCCEEDED",
           startedAt,
-          finishedAt: new Date().toISOString(),
+          finishedAt: finishedAt.toISOString(),
           ...(persistedResult ? { result: persistedResult } : {}),
         });
+        const nextNode = resolveNextExecutionNode(definition, node, executionContext);
+        const checkpointed = await persistRunStepCheckpoint(prisma, {
+          runId,
+          leaseToken,
+          stepId: ledgerStep.id,
+          nextNodeId: nextNode?.id ?? null,
+          executionContext: executionContext as Prisma.InputJsonValue,
+          stepResult: (persistedResult ?? {}) as Prisma.InputJsonValue,
+          output: { executionMode: "LIVE", steps: serializeSteps(steps) },
+          finishedAt,
+        });
+        if (!checkpointed) throw new Error("Execution lease was lost while saving the completed step.");
       } catch (error) {
         const safeMessage = error instanceof Error ? error.message : "The workflow step failed.";
         await prisma.workflowRunStep.update({
@@ -746,11 +756,7 @@ const worker = new Worker<WorkflowJob>("workflow-runs", async (job: Job<Workflow
         throw new Error(safeMessage);
       }
 
-      await prisma.workflowRun.updateMany({
-        where: { id: runId, status: "RUNNING", leaseToken },
-        data: { output: { executionMode: "LIVE", steps: serializeSteps(steps) } },
-      });
-      currentNode = resolveNextExecutionNode(definition, node, executionContext);
+      currentNode = nextNode;
     }
 
     const output = {
