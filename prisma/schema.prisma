@@ -197,6 +197,7 @@ model WorkflowRun {
   createdAt   DateTime    @default(now())
   workflow    Workflow    @relation(fields: [workflowId], references: [id], onDelete: Cascade)
   outboxEvent WorkflowRunOutbox?
+  continuations WorkflowRunContinuation[]
   steps       WorkflowRunStep[]
 
   @@index([workflowId, createdAt])
@@ -213,6 +214,22 @@ model WorkflowRunOutbox {
   run          WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
 
   @@index([dispatchedAt, createdAt])
+}
+
+
+model WorkflowRunContinuation {
+  id          String      @id @default(cuid())
+  runId       String
+  nodeId      String
+  dedupeKey   String      @unique
+  dispatchedAt DateTime?
+  attempts    Int         @default(0)
+  lastError   String?
+  createdAt   DateTime    @default(now())
+  run         WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([dispatchedAt, createdAt])
+  @@index([runId, createdAt])
 }
 
 model GoogleOAuthState {
