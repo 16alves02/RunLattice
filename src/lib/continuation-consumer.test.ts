@@ -1,0 +1,83 @@
+import { describe, expect, it, vi } from "vitest";
+import { consumeWorkflowContinuationBatch } from "@/lib/continuation-consumer";
+
+function createDatabase(messages: unknown[], acknowledgements: unknown[] = [], continuationState?: unknown) {
+  const queryRaw = vi.fn();
+  queryRaw.mockResolvedValueOnce(messages);
+  for (const result of acknowledgements) queryRaw.mockResolvedValueOnce(result);
+  const database = {
+    $queryRaw: queryRaw,
+    workflowRunContinuation: {
+      findUnique: vi.fn().mockResolvedValue(continuationState ?? {
+        status: "CLAIMED",
+        run: { status: "RUNNING" },
+      }),
+    },
+    workflowRun: {},
+  };
+  return { database, queryRaw };
+}
+
+describe("consumeWorkflowContinuationBatch", () => {
+  it("acknowledges a message only after its continuation has a durable result", async () => {
+    const { database, queryRaw } = createDatabase(
+      [{ msg_id: 11n, message: { continuationId: "continuation-1" } }],
+      [[{ deleted: true }]],
+    );
+    const execute = vi.fn().mockResolvedValue({ status: "completed", runId: "run-1" });
+
+    const result = await consumeWorkflowContinuationBatch(database as never, { execute });
+
+    expect(result).toEqual({ read: 1, acknowledged: 1, deferred: 0 });
+    expect(execute).toHaveBeenCalledWith("continuation-1");
+    expect(queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves capacity-deferred messages for PGMQ redelivery", async () => {
+    const { database, queryRaw } = createDatabase([
+      { msg_id: 12n, message: { continuationId: "continuation-2" } },
+    ]);
+    const execute = vi.fn().mockResolvedValue({ status: "deferred", reason: "capacity" });
+
+    const result = await consumeWorkflowContinuationBatch(database as never, { execute });
+
+    expect(result).toEqual({ read: 1, acknowledged: 0, deferred: 1 });
+    expect(queryRaw).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a duplicate message while another worker still owns the claim", async () => {
+    const { database, queryRaw } = createDatabase([
+      { msg_id: 13n, message: { continuationId: "continuation-3" } },
+    ]);
+    const execute = vi.fn().mockResolvedValue({ status: "skipped", reason: "not_ready" });
+
+    const result = await consumeWorkflowContinuationBatch(database as never, { execute });
+
+    expect(result).toEqual({ read: 1, acknowledged: 0, deferred: 0 });
+    expect(database.workflowRunContinuation.findUnique).toHaveBeenCalledOnce();
+    expect(queryRaw).toHaveBeenCalledOnce();
+  });
+
+  it("acknowledges malformed messages instead of poisoning the queue", async () => {
+    const { database } = createDatabase(
+      [{ msg_id: 14n, message: { continuationId: 7 } }],
+      [[{ deleted: true }]],
+    );
+    const execute = vi.fn();
+
+    const result = await consumeWorkflowContinuationBatch(database as never, { execute });
+
+    expect(result).toEqual({ read: 1, acknowledged: 1, deferred: 0 });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("rejects unsafe batch and visibility settings before reading", async () => {
+    const { database, queryRaw } = createDatabase([]);
+
+    await expect(consumeWorkflowContinuationBatch(database as never, { execute: vi.fn(), }, { batchSize: 26 }))
+      .rejects.toThrow("from 1 to 25");
+    await expect(consumeWorkflowContinuationBatch(database as never, { execute: vi.fn() }, { visibilityTimeoutSeconds: 10 }))
+      .rejects.toThrow("between 30 and 600");
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+});
