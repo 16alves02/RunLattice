@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
+import { ensureActiveWorkspace, getSafeInternalPath } from "@/lib/auth-workspace-client";
 import { BrandLogo } from "@/components/brand-logo";
 
 export default function TwoFactorPage() {
@@ -22,7 +23,9 @@ export default function TwoFactorPage() {
         ? await authClient.twoFactor.verifyTotp({ code: code.trim(), trustDevice: false })
         : await authClient.twoFactor.verifyBackupCode({ code: code.trim(), trustDevice: false });
       if (result.error) throw new Error(result.error.message || "The verification code is invalid.");
-      router.replace("/");
+      const destination = getSafeInternalPath(new URLSearchParams(window.location.search).get("callbackURL"), "/");
+      if (!destination.startsWith("/accept-invitation")) await ensureActiveWorkspace("Personal workspace");
+      router.replace(destination);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to verify the code.");
       setLoading(false);
