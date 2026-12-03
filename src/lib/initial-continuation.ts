@@ -12,8 +12,6 @@ export function createInitialWorkflowExecutionState(
   rawDefinition: unknown,
   runInput: Prisma.InputJsonValue,
 ) {
-  if (process.env.RUNLATTICE_EXECUTION_PROVIDER !== "pgmq") return {};
-
   const parsed = workflowDefinitionSchema.safeParse(rawDefinition);
   if (!parsed.success) throw new Error("The saved workflow definition is invalid.");
 
