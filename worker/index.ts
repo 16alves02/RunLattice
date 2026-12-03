@@ -973,7 +973,7 @@ pgmqTimer.unref();
 async function recoverStaleRuns() {
   const recovered = await recoverStaleWorkflowRuns(prisma);
   if (recovered > 0) {
-    console.warn(`[worker] marked ${recovered} stale run(s) as failed; no external action was retried`);
+    console.warn(`[worker] reconciled ${recovered} stale run(s); unstarted PGMQ claims may be requeued, and uncertain external actions are never retried`);
   }
 }
 
