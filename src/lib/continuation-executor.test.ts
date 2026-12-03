@@ -192,6 +192,59 @@ describe("executeWorkflowContinuation", () => {
     }));
   });
 
+  it("keeps mapped HTTP response values in private execution context but out of persisted run history", async () => {
+    const { database, run } = createDatabase();
+    run.currentNodeId = "action-1";
+    mocks.claim.mockResolvedValue({
+      claimed: true,
+      runId: "run-1",
+      workflowId: "workflow-1",
+      nodeId: "action-1",
+      organizationId: "org-1",
+    });
+    mocks.resolveNext.mockReturnValue(undefined);
+    const privateResponseValue = "private-invoice-reference";
+    const executeAction = vi.fn().mockResolvedValue({
+      httpStatus: 200,
+      responseValue: privateResponseValue,
+    });
+    const serializeResult = vi.fn().mockReturnValue({ httpStatus: 200 });
+
+    const result = await executeWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+    }, {
+      executeAction,
+      isOutcomeUnknown: () => false,
+      serializeResult,
+    });
+
+    expect(result).toEqual({ status: "completed", runId: "run-1", nextNodeId: null });
+    expect(serializeResult).toHaveBeenCalledWith({
+      httpStatus: 200,
+      responseValue: privateResponseValue,
+    });
+    expect(mocks.checkpoint).toHaveBeenCalledWith(database, expect.objectContaining({
+      executionContext: {
+        source: "test",
+        steps: {
+          "action-1": {
+            httpStatus: 200,
+            responseValue: privateResponseValue,
+          },
+        },
+      },
+      stepResult: { httpStatus: 200 },
+      output: expect.objectContaining({
+        steps: [expect.objectContaining({
+          nodeId: "action-1",
+          result: { httpStatus: 200 },
+        })],
+      }),
+      completeRun: true,
+    }));
+  });
+
   it("marks the last node terminal without creating another continuation", async () => {
     const { database, run } = createDatabase();
     run.currentNodeId = "action-1";
