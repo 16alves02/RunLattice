@@ -434,3 +434,12 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Added unit coverage for a valid matching lease/claim, a lost run lease, and a continuation claim mismatch.
 - This closes the missing PGMQ heartbeat path at source level. Tests, typecheck, lint, and a long-running PostgreSQL/PGMQ integration test have not been executed in this environment.
 - No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
+
+
+### Nineteenth-pass review: PGMQ acknowledgement contract (2026-12-03)
+
+- Reviewed the consumer's terminal-state handling and the PGMQ acknowledgement helpers. A completed/failed continuation is acknowledged only when `pgmq.delete` returns exactly `true`; malformed payloads are archived only when `pgmq.archive` returns exactly `true`. A false result throws, so the batch does not report the message as acknowledged.
+- Found that two consumer unit-test mocks had the return fields reversed: the successful execution test supplied `archived: true` for `pgmq.delete`, while the malformed-payload test supplied `deleted: true` for `pgmq.archive`. Corrected both mocks to match the actual PGMQ function contracts.
+- Added regression tests proving that a false delete/archive result is surfaced as an error rather than counted as an acknowledgement.
+- Crash-window review: after a committed checkpoint, the current continuation is COMPLETED and the next continuation is PENDING; a redelivered old message cannot execute the node again and is acknowledged after terminal state is observed. If the checkpoint did not commit, the run/step remains eligible for stale recovery; an interrupted external action is marked OUTCOME_UNKNOWN and is not automatically replayed. A second delivery while the first worker still owns a CLAIMED continuation remains unacknowledged.
+- This remains source-level review. The tests, typecheck, lint, migration replay, and real PostgreSQL/PGMQ crash/concurrency tests have not been executed. No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
