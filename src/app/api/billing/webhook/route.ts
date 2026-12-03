@@ -88,6 +88,10 @@ async function handleEvent(event: Stripe.Event): Promise<{
       const stripeCustomerId = customerId(invoice.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
       if (subscriptionId) {
         const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
+        const subscriptionCustomerId = customerId(subscription.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
+        if (!stripeCustomerId || subscriptionCustomerId !== stripeCustomerId) {
+          throw new Error("Invoice customer does not match the referenced Stripe subscription customer.");
+        }
         await syncStripeSubscription(subscription, undefined, new Date(event.created * 1000));
       }
       return {
@@ -104,6 +108,10 @@ async function handleEvent(event: Stripe.Event): Promise<{
         // Reconcile against Stripe's current subscription snapshot. An old
         // failed-invoice event must not blindly downgrade a newer paid state.
         const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
+        const subscriptionCustomerId = customerId(subscription.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
+        if (!stripeCustomerId || subscriptionCustomerId !== stripeCustomerId) {
+          throw new Error("Invoice customer does not match the referenced Stripe subscription customer.");
+        }
         await syncStripeSubscription(subscription, undefined, new Date(event.created * 1000));
       }
       return { organizationId, objectId: invoice.id, actionRequired: true };
