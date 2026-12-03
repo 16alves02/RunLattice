@@ -21,40 +21,54 @@ export async function DELETE(request: Request, context: RouteContext) {
     if (!connection) return NextResponse.json({ error: "Integration connection not found." }, { status: 404 });
 
     if (connection.provider === "google") {
-      let refreshToken: string;
-      try {
-        const credentials: unknown = JSON.parse(decryptSecret(
-          connection.credentialsCiphertext,
-          `${access.context.organizationId}:google`,
-        ));
-        if (!credentials || typeof credentials !== "object" || !("refreshToken" in credentials)
-          || typeof credentials.refreshToken !== "string" || !credentials.refreshToken) {
-          throw new Error("Invalid Google refresh token.");
-        }
-        refreshToken = credentials.refreshToken;
-      } catch {
-        return NextResponse.json({ error: "The Google connection could not be decrypted. It was not removed." }, { status: 503 });
-      }
-
-      let revoked: Response;
-      try {
-        revoked = await fetch("https://oauth2.googleapis.com/revoke", {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ token: refreshToken }),
-          redirect: "error",
-          signal: AbortSignal.timeout(5_000),
+      const googleResult = await prisma.$transaction(async (transaction) => {
+        // Serialize revocation with OAuth reconnects, which use the workspace lock.
+        await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+        const current = await transaction.integrationConnection.findFirst({
+          where: { id, organizationId: access.context.organizationId, provider: "google" },
+          select: { id: true, credentialsCiphertext: true },
         });
-      } catch {
-        return NextResponse.json({ error: "Google token revocation could not be confirmed. The connection remains saved; try again or revoke RunLattice access from your Google Account." }, { status: 503 });
-      }
-      if (!revoked.ok) {
-        return NextResponse.json({ error: "Google rejected token revocation. The connection remains saved; revoke RunLattice access from your Google Account before retrying." }, { status: 503 });
-      }
+        if (!current) return { ok: false as const, status: 404, error: "Integration connection not found." };
+
+        let refreshToken: string;
+        try {
+          const credentials: unknown = JSON.parse(decryptSecret(current.credentialsCiphertext, `${access.context.organizationId}:google`));
+          if (!credentials || typeof credentials !== "object" || !("refreshToken" in credentials)
+            || typeof credentials.refreshToken !== "string" || !credentials.refreshToken) throw new Error("Invalid Google refresh token.");
+          refreshToken = credentials.refreshToken;
+        } catch {
+          return { ok: false as const, status: 503, error: "The Google connection could not be decrypted. It was not removed." };
+        }
+
+        let revoked: Response;
+        try {
+          revoked = await fetch("https://oauth2.googleapis.com/revoke", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ token: refreshToken }),
+            redirect: "error",
+            signal: AbortSignal.timeout(5_000),
+          });
+        } catch {
+          return { ok: false as const, status: 503, error: "Google token revocation could not be confirmed. The connection remains saved; try again or revoke RunLattice access from your Google Account." };
+        }
+        if (!revoked.ok) return { ok: false as const, status: 503, error: "Google rejected token revocation. The connection remains saved; revoke RunLattice access from your Google Account before retrying." };
+
+        const deleted = await transaction.integrationConnection.deleteMany({
+          where: { id: current.id, organizationId: access.context.organizationId, provider: "google", credentialsCiphertext: current.credentialsCiphertext },
+        });
+        if (deleted.count !== 1) return { ok: false as const, status: 409, error: "The Google connection changed while it was being removed. Reconnect or retry removal." };
+        return { ok: true as const };
+      }, { maxWait: 10_000, timeout: 15_000 });
+
+      if (!googleResult.ok) return NextResponse.json({ error: googleResult.error }, { status: googleResult.status });
+      return NextResponse.json({ success: true });
     }
 
     if (connection.provider === "slack") {
       const slackResult = await prisma.$transaction(async (transaction) => {
+        // Match OAuth reconnect lock order: workspace first, then connection.
+        await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
         const current = await transaction.integrationConnection.findFirst({
           where: { id, organizationId: access.context.organizationId, provider: "slack" },
