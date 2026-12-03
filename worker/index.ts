@@ -303,7 +303,12 @@ async function executeSlackAction(config: SlackActionConfig, organizationId: str
     throw new ActionOutcomeUnknownError("Slack did not respond within the 15-second send timeout; message delivery may be unknown. RunLattice will not automatically resend it.");
   }
   if (!response.ok) throw new Error(`Slack rejected the message with HTTP ${response.status}.`);
-  const result: unknown = await response.json();
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new ActionOutcomeUnknownError("Slack accepted the HTTP request but returned an unreadable response; message delivery may be unknown.");
+  }
   return parseSlackMessageResponse(result);
 }
 
@@ -372,8 +377,12 @@ async function executeGoogleSheetsAppend(config: GoogleSheetsAppendConfig, organ
     throw new ActionOutcomeUnknownError("Google Sheets did not respond within the 15-second append timeout; rows may have been added. RunLattice will not automatically retry this operation.");
   }
   if (!response.ok) throw new Error(`Google Sheets rejected the append request with HTTP ${response.status}.`);
-  const payload = await readGoogleSheetsJsonResponse(response);
-  return parseGoogleSheetsAppendResponse(payload);
+  try {
+    const payload = await readGoogleSheetsJsonResponse(response);
+    return parseGoogleSheetsAppendResponse(payload);
+  } catch {
+    throw new ActionOutcomeUnknownError("Google Sheets returned a successful append response that RunLattice could not validate; rows may have been added.");
+  }
 }
 
 async function executeHttpAction(config: HttpActionConfig, organizationId: string, input: unknown) {
@@ -435,8 +444,12 @@ async function executeHttpAction(config: HttpActionConfig, organizationId: strin
     throw new Error(`The external API returned HTTP ${response.status}.`);
   }
   if (config.responsePath?.trim()) {
-    const responseValue = extractJsonResponseValue(response.body, config.responsePath.trim());
-    return { httpStatus: response.status, responseValue };
+    try {
+      const responseValue = extractJsonResponseValue(response.body, config.responsePath.trim());
+      return { httpStatus: response.status, responseValue };
+    } catch {
+      throw new ActionOutcomeUnknownError("The external API returned a successful response, but RunLattice could not parse the requested response field; the external operation may already have completed.");
+    }
   }
   return { httpStatus: response.status };
 }
