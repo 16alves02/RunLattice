@@ -472,3 +472,12 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Added regression coverage for a run with completed historical steps and a current pre-step claim, and for a run with completed historical actions plus a currently interrupted action. The tests also assert that the recovery queries only RUNNING step rows.
 - During this pass, corrected two stale-recovery test expectations to match the implementation's actual query order: no-candidate recovery returns before reading run/step state, while a candidate whose conditional run transition affects zero rows has already performed the initial state lookups.
 - These are source-level test changes; tests, typecheck, lint, migration replay, and real PostgreSQL/PGMQ crash tests have not been executed. No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
+
+
+### Twenty-third-pass review: external-action ambiguity classification (2026-12-03)
+
+- Traced the PGMQ executor's failure path from step-ledger creation through external action invocation, result parsing, checkpoint persistence, and atomic failure recording.
+- The executor marks a step OUTCOME_UNKNOWN when the action adapter explicitly classifies an ambiguous outcome, or when the action returned successfully but a later persistence/checkpoint operation failed. A definite adapter rejection remains FAILED.
+- Reviewed the Worker adapters for Discord, Slack, Gmail, Google Sheets append, and outbound HTTPS. Network timeouts/interrupted requests and successful writes with unreadable or invalid response data are explicitly classified as ambiguous. HTTP destination validation/DNS failures occur before the request is sent and remain ordinary failures; outbound request/response transport interruptions are classified by the safe HTTPS client as ambiguous.
+- The failure transaction updates the RUNNING step, run lease, and claimed continuation together, checking each affected-row count. If the lease or continuation changed, the transaction throws and rolls back rather than persisting a partial failure state.
+- No production code change was needed in this pass. This is a source-level review only; tests, typecheck, lint, and provider-level fault-injection tests have not been executed. No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
