@@ -136,7 +136,9 @@ export function IntegrationGallery() {
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error ?? "Connection could not be removed.");
       setConnections((current) => current.filter((connection) => connection.id !== id));
-      setNotice("Integration connection removed.");
+      setNotice(result.remoteAuthorizationRetained
+        ? "This workspace connection was removed. Provider access was retained because another workspace still uses the same account or installation."
+        : "Integration connection removed and its provider token revoked.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Connection could not be removed.");
     }
