@@ -7,6 +7,7 @@ import { recoverStaleWorkflowRuns } from "../src/lib/run-recovery";
 import { createRunStepIfLeaseOwned } from "../src/lib/run-lease";
 import { persistRunStepCheckpoint } from "../src/lib/run-checkpoint";
 import { dispatchPendingWorkflowRuns } from "../src/lib/outbox";
+import { createInitialWorkflowExecutionState } from "../src/lib/initial-continuation";
 import { createQuotaBoundWorkflowRun } from "../src/lib/run-quota";
 import { PLAN_LIMITS, resolveEntitledPlan } from "../src/lib/billing-core";
 import { renderInputTemplate } from "../src/lib/template";
@@ -507,14 +508,18 @@ const scheduleWorker = new Worker<{ workflowId: string }>("workflow-schedules", 
   if (!workflow.organizationId) return { skipped: true, reason: "Scheduled workflow has no workspace." };
   const quota = await createQuotaBoundWorkflowRun({
     organizationId: workflow.organizationId,
-    create: (transaction) => transaction.workflowRun.create({
-      data: {
-        workflowId: workflow.id,
-        input: { triggerType: "SCHEDULE", scheduledAt: new Date().toISOString() },
-        outboxEvent: { create: {} },
-      },
-      select: { id: true },
-    }),
+    create: (transaction) => {
+      const input = { triggerType: "SCHEDULE", scheduledAt: new Date().toISOString() };
+      return transaction.workflowRun.create({
+        data: {
+          workflowId: workflow.id,
+          input,
+          ...createInitialWorkflowExecutionState(parsed.data, input),
+          outboxEvent: { create: {} },
+        },
+        select: { id: true },
+      });
+    },
   });
   if (!quota.allowed) {
     console.warn(`[scheduler] skipped scheduled run for workspace at monthly quota (${quota.used}/${quota.limit})`);
