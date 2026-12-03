@@ -69,7 +69,9 @@ async function handleEvent(event: Stripe.Event): Promise<{
     case "customer.subscription.deleted":
     case "customer.subscription.paused":
     case "customer.subscription.resumed": {
-      const subscription = event.data.object as Stripe.Subscription;
+      const eventSubscription = event.data.object as Stripe.Subscription;
+      // Use Stripe's current resource state, not a possibly stale event snapshot.
+      const subscription = await getStripe().subscriptions.retrieve(eventSubscription.id);
       await syncStripeSubscription(subscription, undefined, new Date(event.created * 1000));
       const stripeCustomerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
       return {
