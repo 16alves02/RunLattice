@@ -37,7 +37,7 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
     if (invitationResult.error) throw new Error(invitationResult.error.message || "Could not load pending invitations.");
     setMembers((memberResult.data?.members ?? []) as MemberRow[]);
     setInvitations((invitationResult.data ?? []) as InvitationRow[]);
-  }, [refresh]);
+  }, [organizationId]);
 
   useEffect(() => {
     let active = true;
@@ -45,7 +45,7 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
       if (active) setError(cause instanceof Error ? cause.message : "Could not load workspace members.");
     });
     return () => { active = false; };
-  }, [organizationId]);
+  }, [refresh]);
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
