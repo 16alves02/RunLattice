@@ -197,3 +197,28 @@ describe("executeWorkflowContinuation", () => {
     expect(executeAction).toHaveBeenCalledOnce();
   });
 });
+
+
+  it("marks a successful external action outcome unknown if its checkpoint cannot commit", async () => {
+    const { database, run } = createDatabase();
+    run.currentNodeId = "action-1";
+    mocks.claim.mockResolvedValue({
+      claimed: true,
+      runId: "run-1",
+      workflowId: "workflow-1",
+      nodeId: "action-1",
+      organizationId: "org-1",
+    });
+    mocks.resolveNext.mockReturnValue(undefined);
+    mocks.checkpoint.mockRejectedValue(new Error("database connection lost"));
+    const executeAction = vi.fn().mockResolvedValue({ httpStatus: 204 });
+
+    const result = await executeWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+    }, { executeAction, isOutcomeUnknown: () => false });
+
+    expect(result).toEqual({ status: "failed", runId: "run-1", outcomeUnknown: true });
+    expect(executeAction).toHaveBeenCalledOnce();
+    expect(database.$transaction).toHaveBeenCalledOnce();
+  });
