@@ -64,6 +64,29 @@ describe("Stripe webhook verification and idempotency", () => {
     expect(stored?.processedAt).toBeInstanceOf(Date);
   });
 
+  it("allows only one concurrent processor to claim the same event", async () => {
+    const eventId = `evt_concurrent_${randomUUID()}`;
+    eventIds.push(eventId);
+    const payload = makePayload(eventId);
+    const signature = stripe.webhooks.generateTestHeaderString({
+      payload,
+      secret: process.env.STRIPE_WEBHOOK_SECRET!,
+    });
+    const makeRequest = () => new Request("http://localhost/api/billing/webhook", {
+      method: "POST",
+      headers: { "stripe-signature": signature },
+      body: payload,
+    });
+
+    const responses = await Promise.all([POST(makeRequest()), POST(makeRequest())]);
+    expect(responses.every((response) => response.status === 200 || response.status === 409)).toBe(true);
+
+    const stored = await prisma.stripeEvent.findUnique({ where: { id: eventId } });
+    expect(stored?.processedAt).toBeInstanceOf(Date);
+    expect(stored?.processingToken).toBeNull();
+    expect(stored?.processingUntil).toBeNull();
+  });
+
   it("rejects a request with an invalid signature", async () => {
     const payload = makePayload(`evt_invalid_${randomUUID()}`);
     const response = await POST(new Request("http://localhost/api/billing/webhook", {
