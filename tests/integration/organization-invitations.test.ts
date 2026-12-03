@@ -284,4 +284,49 @@ describe("Better Auth organization invitation lifecycle", () => {
     expect(await prisma.member.count({ where: { organizationId: organization.id } })).toBe(5);
   });
 
+  it("cancels superseded invitations and safely reuses an explicit resend", async () => {
+    const suffix = randomUUID();
+    const owner = await createIdentity(`resend-owner-${suffix}@example.test`);
+    userIds.push(owner.id);
+    const created = await post("/organization/create", owner.cookie, {
+      name: "Invitation Resend Workspace",
+      slug: `invitation-resend-${suffix}`,
+    });
+    expect(created.status).toBe(200);
+    const organization = await created.json() as { id: string };
+    await enableTeamPlan(organization.id);
+    const inviteEmail = `resend-recipient-${suffix}@example.test`;
+
+    const first = await post("/organization/invite-member", owner.cookie, {
+      email: inviteEmail,
+      role: "member",
+      organizationId: organization.id,
+    });
+    expect(first.status).toBe(200);
+    const firstInvitation = await prisma.invitation.findFirstOrThrow({
+      where: { organizationId: organization.id, email: inviteEmail, status: "pending" },
+    });
+
+    const replacement = await post("/organization/invite-member", owner.cookie, {
+      email: inviteEmail,
+      role: "member",
+      organizationId: organization.id,
+    });
+    expect(replacement.status).toBe(200);
+    const replacementBody = await replacement.json() as { id: string };
+    expect(replacementBody.id).not.toBe(firstInvitation.id);
+    expect((await prisma.invitation.findUniqueOrThrow({ where: { id: firstInvitation.id } })).status).toBe("canceled");
+
+    const resent = await post("/organization/invite-member", owner.cookie, {
+      email: inviteEmail,
+      role: "member",
+      organizationId: organization.id,
+      resend: true,
+    });
+    expect(resent.status).toBe(200);
+    const resentBody = await resent.json() as { id: string };
+    expect(resentBody.id).toBe(replacementBody.id);
+    expect(sendTransactionalEmail).toHaveBeenCalledTimes(3);
+  });
+
 });
