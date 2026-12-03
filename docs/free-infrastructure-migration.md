@@ -398,3 +398,16 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Added a regression assertion that the queue read query explicitly selects `read_ct`, alongside the existing test that verifies the warning and non-acknowledgement behavior.
 - Reviewed the two-second polling loop: each worker process has a `pgmqPollRunning` guard that prevents overlapping polls in that process. The interval is retained for now; changing it without measured queue latency and database-load data would be guesswork. The eventual Edge Function/Cron architecture must not reproduce this as a two-second scheduled invocation.
 - Source-only change. Tests, typecheck, lint and PostgreSQL/PGMQ integration remain unexecuted. No production settings, Supabase schema, PGMQ extension, Railway services, or deployment were changed.
+
+
+
+### Sixteenth-pass review: multi-worker queue and workspace concurrency (2026-12-03)
+
+- Reviewed the PGMQ dispatch, read/visibility, claim, execution, and stale-recovery paths for multiple Worker replicas.
+- The dispatcher selects eligible continuation rows with `FOR UPDATE OF c SKIP LOCKED`, sends the PGMQ message, and marks the continuation DISPATCHED in the same PostgreSQL transaction. Concurrent dispatchers therefore skip rows already locked by another dispatcher; the queue send and state transition commit or roll back together.
+- Each consumer reads a bounded batch through `pgmq.read`; PGMQ visibility prevents the same message from being immediately returned to another consumer. If visibility expires while an execution is still in flight, the database claim state and matching run/continuation lease token remain the final duplicate-execution fence.
+- PGMQ claim admission takes the same workspace-scoped advisory transaction lock as the legacy BullMQ worker, then locks the run and workflow rows before checking the continuation and workspace concurrency count. This serializes admissions across PGMQ replicas and across the legacy/PGMQ paths during a controlled transition.
+- Stale-run recovery uses row locking with `FOR UPDATE SKIP LOCKED`; it cannot recover a run while a claim transaction still holds its run-row lock. A recovered run and its claimed continuation are terminalized in one transaction.
+- Added explicit unit assertions for the dispatcher's `SKIP LOCKED` selection and the claim helper's workspace advisory lock plus run/workflow row lock ordering.
+- These unit assertions verify the intended SQL is issued, not real inter-process scheduling. A multi-Worker PostgreSQL/PGMQ integration test is still required to prove lock behavior, PGMQ visibility, crash recovery, and workspace limits under concurrent load. No tests were executed in this environment.
+- No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
