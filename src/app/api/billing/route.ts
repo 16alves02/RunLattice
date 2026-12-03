@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     }
 
     const intent = await prisma.$transaction(async (transaction) => {
-      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${access.context.organizationId}))`;
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
       const existingSubscription = await transaction.billingSubscription.findUnique({
         where: { organizationId: access.context.organizationId },
       });
