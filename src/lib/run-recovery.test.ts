@@ -62,6 +62,8 @@ describe("stale workflow run recovery", () => {
       where: { runId: { in: ["run-1", "run-2"] }, status: "CLAIMED" },
       data: {
         status: "FAILED",
+        completedAt: now,
+        claimToken: null,
         lastError: "The worker lease expired before this continuation completed.",
       },
     });
