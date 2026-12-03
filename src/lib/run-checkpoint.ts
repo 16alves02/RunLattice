@@ -10,6 +10,8 @@ interface PersistRunStepCheckpointInput {
   output: Prisma.InputJsonValue;
   finishedAt?: Date;
   enqueueContinuation?: boolean;
+  yieldRunToQueue?: boolean;
+  completeRun?: boolean;
 }
 
 /**
@@ -20,6 +22,16 @@ export async function persistRunStepCheckpoint(
   database: PrismaClient,
   input: PersistRunStepCheckpointInput,
 ): Promise<boolean> {
+  if (input.yieldRunToQueue && (!input.enqueueContinuation || input.nextNodeId === null)) {
+    throw new Error("A yielded run requires a persisted continuation for a non-terminal next node.");
+  }
+  if (input.completeRun && input.nextNodeId !== null) {
+    throw new Error("A run can only be completed when the execution cursor is terminal.");
+  }
+  if (input.yieldRunToQueue && input.completeRun) {
+    throw new Error("A run cannot be yielded and completed in the same checkpoint.");
+  }
+
   const finishedAt = input.finishedAt ?? new Date();
 
   return database.$transaction(async (transaction) => {
@@ -39,14 +51,22 @@ export async function persistRunStepCheckpoint(
     });
     if (stepUpdate.count !== 1) return false;
 
+    const runData: Prisma.WorkflowRunUpdateManyMutationInput = {
+      currentNodeId: input.nextNodeId,
+      executionContext: input.executionContext,
+      output: input.output,
+      heartbeatAt: input.yieldRunToQueue || input.completeRun ? null : finishedAt,
+      ...(input.yieldRunToQueue ? { status: "QUEUED", leaseToken: null } : {}),
+      ...(input.completeRun ? {
+        status: "SUCCEEDED",
+        finishedAt,
+        error: null,
+        leaseToken: null,
+      } : {}),
+    };
     const runUpdate = await transaction.workflowRun.updateMany({
       where: { id: input.runId, status: "RUNNING", leaseToken: input.leaseToken },
-      data: {
-        currentNodeId: input.nextNodeId,
-        executionContext: input.executionContext,
-        output: input.output,
-        heartbeatAt: finishedAt,
-      },
+      data: runData,
     });
     if (runUpdate.count !== 1) {
       throw new Error("Execution lease changed while persisting a step checkpoint.");
