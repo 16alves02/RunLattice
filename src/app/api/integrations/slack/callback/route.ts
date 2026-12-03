@@ -99,10 +99,10 @@ export async function GET(request: Request) {
     const connectionName = `${teamName} (${teamId})`;
     const saved = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${oauthState.organizationId}, 0))`;
-      const identityLockKey = `slack-installation:${connectionName}`;
+      const identityLockKey = `slack-team:${teamId}`;
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
       const existing = await transaction.integrationConnection.findFirst({
-        where: { organizationId: oauthState.organizationId, provider: "slack", name: connectionName },
+        where: { organizationId: oauthState.organizationId, provider: "slack", name: { endsWith: `(${teamId})` } },
         select: { id: true, credentialsCiphertext: true },
       });
       if (existing) {
@@ -145,7 +145,7 @@ export async function GET(request: Request) {
       if (existing) {
         await transaction.integrationConnection.updateMany({
           where: { id: existing.id, organizationId: oauthState.organizationId, provider: "slack" },
-          data: { credentialsCiphertext },
+          data: { name: connectionName, credentialsCiphertext },
         });
       } else {
         await transaction.integrationConnection.create({
