@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 import { workflowRunInputSchema } from "@/lib/validation";
 import { createQuotaBoundWorkflowRun } from "@/lib/run-quota";
+import { createInitialWorkflowExecutionState } from "@/lib/initial-continuation";
 import { readBoundedRequestBody } from "@/lib/read-bounded-body";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -61,6 +62,7 @@ export async function POST(request: Request, context: RouteContext) {
         data: {
           workflowId: workflow.id,
           input: input as Prisma.InputJsonValue,
+          ...createInitialWorkflowExecutionState(workflow.definition, input as Prisma.InputJsonValue),
           outboxEvent: { create: {} },
         },
       }),
