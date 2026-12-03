@@ -20,7 +20,7 @@ export function createInitialWorkflowExecutionState(
   if (!trigger) throw new Error("The workflow has no trigger node for its initial continuation.");
 
   const executionContext = runInput && typeof runInput === "object" && !Array.isArray(runInput)
-    ? { ...(runInput as Record<string, Prisma.InputJsonValue>), steps: {} }
+    ? { ...(runInput as Record<string, Prisma.InputJsonValue | null>), steps: {} }
     : { value: runInput, steps: {} };
 
   return {
