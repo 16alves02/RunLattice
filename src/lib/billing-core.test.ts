@@ -16,6 +16,28 @@ describe("resolveEntitledPlan", () => {
     }, now)).toBe("pro");
   });
 
+  it("grants trial access only while the paid period is still valid", () => {
+    expect(resolveEntitledPlan({
+      plan: "pro",
+      status: "trialing",
+      currentPeriodEnd: new Date("2026-12-07T12:00:00.000Z"),
+    }, now)).toBe("pro");
+
+    expect(resolveEntitledPlan({
+      plan: "pro",
+      status: "trialing",
+      currentPeriodEnd: new Date("2026-11-06T12:00:00.000Z"),
+    }, now)).toBe("free");
+  });
+
+  it("removes paid access after cancellation is finalized", () => {
+    expect(resolveEntitledPlan({
+      plan: "team",
+      status: "canceled",
+      currentPeriodEnd: new Date("2026-12-07T12:00:00.000Z"),
+    }, now)).toBe("free");
+  });
+
   it("keeps access during a past-due grace period", () => {
     expect(resolveEntitledPlan({
       plan: "team",
