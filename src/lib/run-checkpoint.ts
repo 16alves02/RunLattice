@@ -70,6 +70,8 @@ export async function persistRunStepCheckpoint(
       data: runData,
     });
     if (runUpdate.count !== 1) {
+      // Throw instead of returning false: the step update above must roll back
+      // with the failed run-cursor transition.
       throw new Error("Execution lease changed while persisting a step checkpoint.");
     }
 
