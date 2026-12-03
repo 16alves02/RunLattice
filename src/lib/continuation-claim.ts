@@ -1,11 +1,11 @@
 import type { PrismaClient } from "@prisma/client";
+import { PLAN_LIMITS, resolveEntitledPlan } from "@/lib/billing-core";
 
 type ContinuationClaimDatabase = Pick<PrismaClient, "$transaction">;
 
 interface ClaimWorkflowContinuationInput {
   continuationId: string;
   leaseToken: string;
-  concurrencyLimit: number;
   now?: Date;
 }
 
@@ -24,10 +24,6 @@ export async function claimWorkflowContinuation(
   database: ContinuationClaimDatabase,
   input: ClaimWorkflowContinuationInput,
 ): Promise<ContinuationClaimResult> {
-  if (!Number.isInteger(input.concurrencyLimit) || input.concurrencyLimit < 1) {
-    throw new Error("The workspace concurrency limit must be a positive integer.");
-  }
-
   const now = input.now ?? new Date();
 
   return database.$transaction(async (transaction) => {
@@ -122,6 +118,12 @@ export async function claimWorkflowContinuation(
     }
 
     const organizationId = run.organizationId;
+    const subscription = await transaction.billingSubscription.findUnique({
+      where: { organizationId },
+      select: { plan: true, status: true, currentPeriodEnd: true },
+    });
+    const plan = resolveEntitledPlan(subscription, now);
+    const concurrencyLimit = PLAN_LIMITS[plan].concurrentRuns;
 
     if (!run.currentNodeId) {
       const failedRun = await transaction.$executeRaw`
@@ -190,7 +192,7 @@ export async function claimWorkflowContinuation(
       INNER JOIN "Workflow" w ON w."id" = r."workflowId"
       WHERE r."status" = 'RUNNING' AND w."organizationId" = ${organizationId}
     `;
-    if ((runningRows[0]?.count ?? 0) >= input.concurrencyLimit) {
+    if ((runningRows[0]?.count ?? 0) >= concurrencyLimit) {
       return { claimed: false as const, reason: "capacity" as const };
     }
 
