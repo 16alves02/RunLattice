@@ -347,3 +347,12 @@ These are source changes only. They have not been typechecked or tested against 
 - Found that Slack message posting, Google Sheets append, and successful HTTP writes with a configured response path could receive a successful HTTP response and then fail while parsing/validating the response. Those exceptions were previously classified as ordinary failures, even though the external side effect may already have occurred.
 - Updated those post-success parsing paths to raise `ActionOutcomeUnknownError`. The PGMQ executor therefore records `OUTCOME_UNKNOWN` and does not automatically retry the external write. Slack's explicit API-level rejection remains a normal failure rather than an unknown outcome.
 - This is source-level hardening only. Tests and typecheck have not been run; no production worker or database was changed.
+
+
+### Eleventh-pass review: verify pre-step failure persistence (2026-12-03)
+
+- Reviewed the shared workspace concurrency lock used by legacy and PGMQ workers; both acquire the same PostgreSQL transaction-scoped advisory lock before checking the workspace concurrency ceiling.
+- Reviewed duplicate PGMQ delivery: the database continuation state and run lease fence concurrent claims; a duplicate message remains unacknowledged while another worker owns the claim and can be acknowledged after a terminal state is observed.
+- Found that the continuation executor's pre-step failure path ignored the affected-row counts when transitioning the run and claimed continuation to FAILED. It could therefore return a failed result without proving that the terminal state had been persisted.
+- The executor now checks both updates and throws if either transition affects anything other than one row. The consumer consequently leaves the queue message unacknowledged on this persistence failure. Added a focused regression test for the run-update failure case.
+- The review remains source-level. Real concurrent PostgreSQL/PGMQ tests, migration replay, typecheck, lint and the test suite have not been run.
