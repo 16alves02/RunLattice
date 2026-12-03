@@ -189,4 +189,83 @@ describe("Stripe checkout reservation and idempotency", () => {
     expect(secondKey).toBeTruthy();
     expect(secondKey).not.toBe(firstKey);
   });
+  it("rejects billing requests when the workspace session is missing", async () => {
+    mocks.getRequestWorkspace.mockResolvedValue({
+      response: new Response(JSON.stringify({ error: "Authentication required." }), { status: 401 }),
+    });
+
+    const response = await POST(makeRequest("pro"));
+    expect(response.status).toBe(401);
+    expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects checkout and portal access for ordinary workspace members", async () => {
+    mocks.getRequestWorkspace.mockResolvedValue({
+      context: { userId, organizationId, role: "member" },
+    });
+    mocks.canManageWorkspace.mockReturnValue(false);
+
+    const checkout = await POST(makeRequest("pro"));
+    const portal = await POST(new Request("http://localhost/api/billing", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "portal" }),
+    }));
+
+    expect(checkout.status).toBe(403);
+    expect(portal.status).toBe(403);
+    expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it("does not expose a different workspace's Stripe customer through the portal", async () => {
+    const foreignOrganizationId = randomUUID();
+    await prisma.organization.create({
+      data: {
+        id: foreignOrganizationId,
+        name: "Foreign billing workspace",
+        slug: `foreign-billing-${foreignOrganizationId}`,
+      },
+    });
+    await prisma.billingCustomer.create({
+      data: {
+        organizationId: foreignOrganizationId,
+        stripeCustomerId: `cus_foreign_${randomUUID()}`,
+      },
+    });
+
+    const response = await POST(new Request("http://localhost/api/billing", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "portal" }),
+    }));
+
+    expect(response.status).toBe(404);
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+    await prisma.organization.delete({ where: { id: foreignOrganizationId } });
+  });
+
+  it("creates a portal session only for the authenticated workspace's Stripe customer", async () => {
+    await prisma.billingCustomer.create({
+      data: { organizationId, stripeCustomerId },
+    });
+    mocks.stripe.billingPortal.sessions.create.mockResolvedValue({
+      url: "https://billing.stripe.test/portal",
+    });
+
+    const response = await POST(new Request("http://localhost/api/billing", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "portal" }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ url: "https://billing.stripe.test/portal" });
+    expect(mocks.stripe.billingPortal.sessions.create).toHaveBeenCalledWith({
+      customer: stripeCustomerId,
+      return_url: "http://localhost/billing",
+    });
+  });
+
 });
