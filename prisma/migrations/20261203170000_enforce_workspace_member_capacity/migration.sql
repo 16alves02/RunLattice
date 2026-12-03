@@ -78,3 +78,5 @@ CREATE TRIGGER "Member_workspace_capacity"
 BEFORE INSERT ON public."Member"
 FOR EACH ROW
 EXECUTE FUNCTION public.enforce_workspace_member_capacity();
+
+REVOKE ALL ON FUNCTION public.enforce_workspace_member_capacity() FROM PUBLIC;
