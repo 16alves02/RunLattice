@@ -443,3 +443,13 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Added regression tests proving that a false delete/archive result is surfaced as an error rather than counted as an acknowledgement.
 - Crash-window review: after a committed checkpoint, the current continuation is COMPLETED and the next continuation is PENDING; a redelivered old message cannot execute the node again and is acknowledged after terminal state is observed. If the checkpoint did not commit, the run/step remains eligible for stale recovery; an interrupted external action is marked OUTCOME_UNKNOWN and is not automatically replayed. A second delivery while the first worker still owns a CLAIMED continuation remains unacknowledged.
 - This remains source-level review. The tests, typecheck, lint, migration replay, and real PostgreSQL/PGMQ crash/concurrency tests have not been executed. No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
+
+
+### Twentieth-pass hardening: release stale claims before step creation (2026-12-03)
+
+- Reviewed the failure window after a PGMQ continuation is claimed but before its step-ledger row is created. A transient database failure during the subsequent run load could previously leave the run RUNNING until stale recovery failed it, even though no workflow node or external action had started.
+- Stale recovery now distinguishes a matching PGMQ claim with no RUNNING step ledger from an execution that may have started. It verifies the run lease token matches the continuation claim token and that the persisted cursor matches the continuation node.
+- When all checks match and no RUNNING step exists, recovery atomically returns the run to QUEUED and the continuation to DISPATCHED, clears both lease tokens and the claim timestamp, and retains a diagnostic note. The existing queue message remains unacknowledged and can be redelivered; no new queue message is required.
+- Any stale run with a RUNNING step, mismatched claim/cursor, or no matching PGMQ continuation still follows the fail-closed recovery path. Interrupted action steps remain OUTCOME_UNKNOWN and are never automatically replayed.
+- Added a regression test for safe pre-step release. Updated existing recovery test mocks for the additional run/continuation/step lookups.
+- Source-only change. Tests, typecheck, lint, migration replay, and real PostgreSQL/PGMQ crash tests have not been executed. No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
