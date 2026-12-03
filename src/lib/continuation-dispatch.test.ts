@@ -7,7 +7,11 @@ function createDatabase(pendingRows: unknown[], sendResults: unknown[] = [], upd
   for (const result of sendResults) queryRaw.mockResolvedValueOnce(result);
   const executeRaw = vi.fn();
   for (const result of updateResults) executeRaw.mockResolvedValueOnce(result);
-  const transaction = { $queryRaw: queryRaw, $executeRaw: executeRaw };
+  const transaction = {
+    $queryRaw: queryRaw,
+    $executeRaw: executeRaw,
+    workflowRunOutbox: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+  };
   const database = {
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
   };
@@ -28,6 +32,7 @@ describe("dispatchPendingWorkflowContinuations", () => {
     expect(database.$transaction).toHaveBeenCalledOnce();
     expect(queryRaw).toHaveBeenCalledTimes(3);
     expect(executeRaw).toHaveBeenCalledTimes(2);
+    expect((database as never as { $transaction: ReturnType<typeof vi.fn> }).$transaction).toHaveBeenCalledOnce();
   });
 
   it("does not publish when there are no pending continuations", async () => {
