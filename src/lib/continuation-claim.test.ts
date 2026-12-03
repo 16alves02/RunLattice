@@ -242,6 +242,35 @@ describe("claimWorkflowContinuation", () => {
     expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
   });
 
+
+  it("cancels and finalizes an existing continuation when its workflow has no workspace", async () => {
+    const { database, executeRaw } = createDatabase([
+      [{ runId: "run-detached", organizationId: null }],
+      [],
+      [{
+        id: "run-detached",
+        workflowId: "workflow-detached",
+        currentNodeId: "node-1",
+        runStatus: "QUEUED",
+        organizationId: null,
+        workflowStatus: "ACTIVE",
+      }],
+      [{ id: "continuation-detached", nodeId: "node-1", status: "DISPATCHED" }],
+    ], [1, 1]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-detached",
+      leaseToken: "lease-detached",
+      concurrencyLimit: 3,
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "not_ready" });
+
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+    expect(executeRaw.mock.calls[0][0]).toContain("CANCELLED");
+    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
+    expect(executeRaw.mock.calls[1][0]).toContain('"completedAt"');
+  });
+
   it("rejects an invalid workspace concurrency limit", async () => {
     const { database } = createDatabase([]);
     await expect(claimWorkflowContinuation(database as never, {
