@@ -370,6 +370,9 @@ model BillingCustomer {
   id               String       @id @default(cuid())
   organizationId   String       @unique
   stripeCustomerId String       @unique
+  checkoutSessionId String?     @unique
+  checkoutPriceId String?
+  checkoutExpiresAt DateTime?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
