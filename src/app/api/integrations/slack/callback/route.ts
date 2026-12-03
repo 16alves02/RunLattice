@@ -113,12 +113,17 @@ export async function GET(request: Request) {
         || !("team_id" in verifiedAgain) || verifiedAgain.team_id !== teamId) {
         throw new Error("Slack workspace identity changed before the connection could be saved.");
       }
-      const existing = await transaction.integrationConnection.findFirst({
+      let existing = await transaction.integrationConnection.findFirst({
         where: { organizationId: oauthState.organizationId, provider: "slack", name: { endsWith: `(${teamId})` } },
         select: { id: true, credentialsCiphertext: true },
       });
       if (existing) {
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${existing.id}, 0))`;
+        existing = await transaction.integrationConnection.findFirst({
+          where: { id: existing.id, organizationId: oauthState.organizationId, provider: "slack" },
+          select: { id: true, credentialsCiphertext: true },
+        });
+        if (!existing) throw new Error("The Slack connection changed during authorization.");
       }
 
       let refreshToken = typeof refreshTokenValue === "string" && refreshTokenValue ? refreshTokenValue : undefined;
