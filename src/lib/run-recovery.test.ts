@@ -321,4 +321,55 @@ describe("stale workflow run recovery", () => {
     expect(continuationFindMany).toHaveBeenCalledOnce();
     expect(stepUpdateMany).not.toHaveBeenCalled();
   });
+
+  it("fails closed when a stale continuation claim no longer matches the run lease or cursor", async () => {
+    const now = new Date("2026-12-03T15:00:00.000Z");
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "run-stale-claim" }]);
+    const runUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const runFindMany = vi.fn()
+      .mockResolvedValueOnce([{
+        id: "run-stale-claim",
+        leaseToken: "current-lease",
+        currentNodeId: "current-node",
+      }])
+      .mockResolvedValueOnce([{ id: "run-stale-claim" }]);
+    const continuationFindMany = vi.fn().mockResolvedValue([
+      {
+        id: "continuation-old-lease",
+        runId: "run-stale-claim",
+        nodeId: "current-node",
+        claimToken: "old-lease",
+      },
+      {
+        id: "continuation-old-node",
+        runId: "run-stale-claim",
+        nodeId: "old-node",
+        claimToken: "current-lease",
+      },
+    ]);
+    const stepFindMany = vi.fn().mockResolvedValue([]);
+    const stepUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const continuationUpdateMany = vi.fn().mockResolvedValue({ count: 2 });
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
+      workflowRunStep: { updateMany: stepUpdateMany, findMany: stepFindMany },
+      workflowRunContinuation: { updateMany: continuationUpdateMany, findMany: continuationFindMany },
+    };
+    const database = {
+      $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
+    };
+
+    await expect(recoverStaleWorkflowRuns(database as never, now)).resolves.toBe(1);
+
+    // Neither stale claim is eligible for requeue. The run is failed and all
+    // claimed continuation records are terminalized by the fail-closed path.
+    expect(runUpdateMany).toHaveBeenCalledOnce();
+    expect(runUpdateMany.mock.calls[0][0].data).toMatchObject({ status: "FAILED" });
+    expect(continuationUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { runId: { in: ["run-stale-claim"] }, status: "CLAIMED" },
+      data: expect.objectContaining({ status: "FAILED", claimToken: null }),
+    }));
+  });
+
 });
