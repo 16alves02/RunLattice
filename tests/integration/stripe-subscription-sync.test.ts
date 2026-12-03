@@ -276,6 +276,30 @@ describe("Stripe subscription synchronization", () => {
     expect(stored.stripePriceId).toBe("price_test_pro_month");
   });
 
+  it("rejects a verified workspace that conflicts with subscription metadata", async () => {
+    organizationId = randomUUID();
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Metadata association test", slug: `billing-metadata-${organizationId}` },
+    });
+    const payload = JSON.parse(subscriptionEvent({
+      eventId: `evt_metadata_${randomUUID()}`,
+      subscriptionId: `sub_metadata_${randomUUID()}`,
+      customerId: `cus_metadata_${randomUUID()}`,
+      organizationId,
+      priceId: "price_test_pro_month",
+      interval: "month",
+    })) as { data: { object: Stripe.Subscription } };
+    payload.data.object.metadata.organizationId = `other-${randomUUID()}`;
+
+    await expect(syncStripeSubscription(
+      payload.data.object,
+      organizationId,
+      new Date(),
+    )).rejects.toThrow("Stripe subscription metadata does not match the verified workspace association.");
+    expect(await prisma.billingCustomer.findUnique({ where: { organizationId } })).toBeNull();
+    expect(await prisma.billingSubscription.findUnique({ where: { organizationId } })).toBeNull();
+  });
+
   it("does not grant a paid plan from metadata when the Stripe Price ID is unconfigured", async () => {
     organizationId = randomUUID();
     await prisma.organization.create({
