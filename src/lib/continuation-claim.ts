@@ -108,6 +108,8 @@ export async function claimWorkflowContinuation(
       await transaction.$executeRaw`
         UPDATE "WorkflowRunContinuation"
         SET "status" = 'FAILED',
+            "completedAt" = ${now},
+            "claimToken" = NULL,
             "lastError" = 'Workflow became inactive before this continuation was claimed.'
         WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
       `;
@@ -127,6 +129,8 @@ export async function claimWorkflowContinuation(
       await transaction.$executeRaw`
         UPDATE "WorkflowRunContinuation"
         SET "status" = 'FAILED',
+            "completedAt" = ${now},
+            "claimToken" = NULL,
             "lastError" = 'Queued workflow run has no persisted execution cursor.'
         WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
       `;
@@ -137,6 +141,8 @@ export async function claimWorkflowContinuation(
       await transaction.$executeRaw`
         UPDATE "WorkflowRunContinuation"
         SET "status" = 'FAILED',
+            "completedAt" = ${now},
+            "claimToken" = NULL,
             "lastError" = 'Continuation cursor no longer matches the workflow run.'
         WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
       `;
