@@ -21,7 +21,7 @@ function createDatabase(messages: unknown[], acknowledgements: unknown[] = [], c
 describe("consumeWorkflowContinuationBatch", () => {
   it("acknowledges a message only after its continuation has a durable result", async () => {
     const { database, queryRaw } = createDatabase(
-      [{ msg_id: 11n, message: { continuationId: "continuation-1" } }],
+      [{ msg_id: 11 as unknown as bigint, message: { continuationId: "continuation-1" } }],
       [[{ deleted: true }]],
     );
     const execute = vi.fn().mockResolvedValue({ status: "completed", runId: "run-1" });
@@ -35,7 +35,7 @@ describe("consumeWorkflowContinuationBatch", () => {
 
   it("leaves capacity-deferred messages for PGMQ redelivery", async () => {
     const { database, queryRaw } = createDatabase([
-      { msg_id: 12n, message: { continuationId: "continuation-2" } },
+      { msg_id: 12 as unknown as bigint, message: { continuationId: "continuation-2" } },
     ]);
     const execute = vi.fn().mockResolvedValue({ status: "deferred", reason: "capacity" });
 
@@ -47,7 +47,7 @@ describe("consumeWorkflowContinuationBatch", () => {
 
   it("keeps a duplicate message while another worker still owns the claim", async () => {
     const { database, queryRaw } = createDatabase([
-      { msg_id: 13n, message: { continuationId: "continuation-3" } },
+      { msg_id: 13 as unknown as bigint, message: { continuationId: "continuation-3" } },
     ]);
     const execute = vi.fn().mockResolvedValue({ status: "skipped", reason: "not_ready" });
 
@@ -60,7 +60,7 @@ describe("consumeWorkflowContinuationBatch", () => {
 
   it("acknowledges malformed messages instead of poisoning the queue", async () => {
     const { database } = createDatabase(
-      [{ msg_id: 14n, message: { continuationId: 7 } }],
+      [{ msg_id: 14 as unknown as bigint, message: { continuationId: 7 } }],
       [[{ deleted: true }]],
     );
     const execute = vi.fn();
