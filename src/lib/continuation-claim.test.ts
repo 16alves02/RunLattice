@@ -100,6 +100,89 @@ describe("claimWorkflowContinuation", () => {
     expect(executeRaw).not.toHaveBeenCalled();
   });
 
+  it("cancels a queued run and fails its continuation if the workflow is inactive", async () => {
+    const { database, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: "node-2",
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "PAUSED",
+      }],
+      [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
+    ], [1, 1]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+      concurrencyLimit: 3,
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "not_ready" });
+
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+    expect(executeRaw.mock.calls[0][0]).toContain("CANCELLED");
+    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
+  });
+
+  it("fails an obsolete continuation but preserves a queued run with a valid cursor continuation", async () => {
+    const { database, queryRaw, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: "node-current",
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "ACTIVE",
+      }],
+      [{ id: "continuation-old", nodeId: "node-old", status: "DISPATCHED" }],
+      [{ id: "continuation-current" }],
+    ], [1]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-old",
+      leaseToken: "lease-1",
+      concurrencyLimit: 3,
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "not_ready" });
+
+    expect(queryRaw).toHaveBeenCalledTimes(5);
+    expect(executeRaw).toHaveBeenCalledOnce();
+    expect(executeRaw.mock.calls[0][0]).toContain("FAILED");
+  });
+
+  it("fails a queued run that has no continuation for its persisted cursor", async () => {
+    const { database, queryRaw, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: "node-current",
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "ACTIVE",
+      }],
+      [{ id: "continuation-old", nodeId: "node-old", status: "DISPATCHED" }],
+      [],
+    ], [1, 1]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-old",
+      leaseToken: "lease-1",
+      concurrencyLimit: 3,
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "not_ready" });
+
+    expect(queryRaw).toHaveBeenCalledTimes(5);
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
+  });
+
   it("rejects an invalid workspace concurrency limit", async () => {
     const { database } = createDatabase([]);
     await expect(claimWorkflowContinuation(database as never, {
