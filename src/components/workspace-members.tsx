@@ -116,8 +116,8 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
   const pendingInvitations = invitations.filter((invitation) => invitation.status === "pending");
   const owners = members.filter((member) => member.role.split(",").map((item) => item.trim()).includes("owner"));
 
-  return <div className="stack">
-    <section className="panel">
+  return <div className="member-list">
+    <section className="panel member-panel">
       <div className="page-heading"><div><h2>Invite a member</h2><p className="subtitle">Invite by email. Access is granted only after the recipient verifies the same email address.</p></div></div>
       <form className="auth-form" onSubmit={(event) => void invite(event)}>
         <label>Email address<input className="field-input" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
@@ -126,15 +126,15 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
       </form>
     </section>
 
-    <section className="panel">
+    <section className="panel member-panel">
       <div className="page-heading"><div><h2>Members</h2><p className="subtitle">{members.length} active member{members.length === 1 ? "" : "s"} · {owners.length} owner{owners.length === 1 ? "" : "s"}</p></div></div>
-      <div className="stack">
+      <div className="member-list">
         {members.map((member) => {
           const memberRoles = member.role.split(",").map((item) => item.trim());
           const isOwner = memberRoles.includes("owner");
           const isSelf = member.userId === currentUserId;
           const primaryRole = isOwner ? "owner" : memberRoles.includes("admin") ? "admin" : "member";
-          return <div className="panel-row" key={member.id}>
+          return <div className="member-row" key={member.id}>
             <div><strong>{member.user?.name || "Workspace member"}</strong><p className="activity-meta">{member.user?.email || member.userId}{isSelf ? " · You" : ""}</p></div>
             <div className="inline-actions">
               <span className="tag">{primaryRole}</span>
@@ -147,10 +147,10 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
       </div>
     </section>
 
-    <section className="panel">
+    <section className="panel member-panel">
       <div className="page-heading"><div><h2>Pending invitations</h2><p className="subtitle">Invitations expire after seven days. Re-inviting cancels the previous pending link.</p></div></div>
-      <div className="stack">
-        {pendingInvitations.map((invitation) => <div className="panel-row" key={invitation.id}>
+      <div className="member-list">
+        {pendingInvitations.map((invitation) => <div className="member-row" key={invitation.id}>
           <div><strong>{invitation.email}</strong><p className="activity-meta">{invitation.role} · Expires {new Date(invitation.expiresAt).toLocaleString()}</p></div>
           <button className="btn" type="button" disabled={busy} onClick={() => void cancelInvitation(invitation.id)}>Cancel</button>
         </div>)}
