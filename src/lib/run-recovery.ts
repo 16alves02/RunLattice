@@ -75,6 +75,7 @@ export async function recoverStaleWorkflowRuns(
       data: {
         status: "FAILED",
         completedAt: now,
+        claimToken: null,
         lastError: "The worker lease expired before this continuation completed.",
       },
     });
