@@ -505,3 +505,16 @@ Reviewed the PGMQ dispatcher, continuation claim transaction, legacy BullMQ admi
 - Stale recovery uses row locking with SKIP LOCKED. It releases a claim only when the matching lease/cursor exists and no RUNNING step ledger was created; otherwise it fails closed and never automatically replays an uncertain external action.
 
 No source change was made in this pass because the reviewed stable-workspace admission paths already share the same advisory lock and state fences. This was a source-level review only: unit tests, multi-process PostgreSQL contention tests, PGMQ visibility/redelivery integration tests, and live cutover tests have not been run. Workflow reassignment during admission remains a case requiring dedicated integration coverage before enabling the PGMQ provider in production.
+
+
+## Twenty-fifth-pass hardening: resolve concurrency from the locked subscription (2026-12-03)
+
+The PGMQ executor previously read the subscription and calculated the concurrency limit before entering the workspace-locked continuation claim transaction. A concurrent downgrade between that read and the claim could therefore admit work using the previous, higher plan limit.
+
+- Removed the pre-transaction subscription read from the PGMQ executor.
+- The claim transaction now acquires the workspace advisory lock, locks the run/workflow rows, reads the current billing subscription, resolves the entitled plan, and calculates the concurrency ceiling before counting RUNNING runs and changing the run/continuation state.
+- The limit is now derived from the same transactional admission point used by the legacy BullMQ worker, rather than supplied as a potentially stale caller value.
+- Added a regression test for a workspace on the Free entitlement at its single-run concurrency ceiling; the continuation remains unclaimed and returns capacity.
+- The monthly run quota path already reads the subscription after acquiring the same workspace advisory lock. No changes were made to monthly quota counting in this pass.
+
+This closes the stale-plan read window for PGMQ concurrency admission at the transaction's subscription read. It does not retroactively stop already RUNNING executions after a downgrade; those executions are allowed to finish, while new admissions use the current entitlement. Unit tests and PostgreSQL concurrency/downgrade integration tests have not been executed.
