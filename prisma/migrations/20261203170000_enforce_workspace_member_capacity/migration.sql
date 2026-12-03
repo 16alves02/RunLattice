@@ -5,6 +5,7 @@
 CREATE OR REPLACE FUNCTION public.enforce_workspace_member_capacity()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
