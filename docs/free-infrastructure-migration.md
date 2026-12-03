@@ -390,3 +390,11 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Confirmed that the dispatcher's INNER JOIN to WorkflowRun is consistent with the schema's cascading foreign key: deleting a run also deletes its continuation rows. A workflow detached from its workspace remains addressable and is terminalized by the claim/executor cleanup paths.
 - Added a regression test that repeated delivery raises a diagnostic but does not acknowledge a continuation after an execution/persistence exception.
 - This is source-only hardening. The test, PostgreSQL/PGMQ integration, migration replay, typecheck and lint have not been run. No PGMQ extension, queue, Supabase schema, Railway service, production flag or deployment was changed.
+
+
+### Fifteenth-pass fix: select PGMQ delivery count (2026-12-03)
+
+- Corrected the consumer's `pgmq.read` projection to include `read_ct`. The previous pass had added repeated-delivery diagnostics that referenced this field, but the SQL selected only `msg_id` and `message`, leaving the runtime count undefined and preventing the warning threshold from activating.
+- Added a regression assertion that the queue read query explicitly selects `read_ct`, alongside the existing test that verifies the warning and non-acknowledgement behavior.
+- Reviewed the two-second polling loop: each worker process has a `pgmqPollRunning` guard that prevents overlapping polls in that process. The interval is retained for now; changing it without measured queue latency and database-load data would be guesswork. The eventual Edge Function/Cron architecture must not reproduce this as a two-second scheduled invocation.
+- Source-only change. Tests, typecheck, lint and PostgreSQL/PGMQ integration remain unexecuted. No production settings, Supabase schema, PGMQ extension, Railway services, or deployment were changed.
