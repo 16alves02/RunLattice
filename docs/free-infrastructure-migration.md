@@ -339,3 +339,11 @@ These are source changes only. They have not been typechecked or tested against 
 - Added the follow-up migration `20261203120000_complete_workflow_continuation_state` to create the PostgreSQL enum, add the four missing columns, and add the unique claim-token index plus the status/createdAt index.
 - This closes a concrete schema mismatch in the branch; it does not prove that the migration chain applies cleanly. Prisma migration validation and a fresh PostgreSQL migration replay are still required before any database is changed.
 - No Supabase migration was applied, no PGMQ extension/queue was enabled, and no Railway service or production setting was changed.
+
+
+### Tenth-pass review: external write response parsing (2026-12-03)
+
+- Reviewed the PGMQ executor's external-action outcome classification against the worker's actual integrations.
+- Found that Slack message posting, Google Sheets append, and successful HTTP writes with a configured response path could receive a successful HTTP response and then fail while parsing/validating the response. Those exceptions were previously classified as ordinary failures, even though the external side effect may already have occurred.
+- Updated those post-success parsing paths to raise `ActionOutcomeUnknownError`. The PGMQ executor therefore records `OUTCOME_UNKNOWN` and does not automatically retry the external write. Slack's explicit API-level rejection remains a normal failure rather than an unknown outcome.
+- This is source-level hardening only. Tests and typecheck have not been run; no production worker or database was changed.
