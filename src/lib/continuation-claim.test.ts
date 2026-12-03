@@ -48,6 +48,7 @@ describe("claimWorkflowContinuation", () => {
     });
     expect(database.$transaction).toHaveBeenCalledOnce();
     expect(queryRaw).toHaveBeenCalledTimes(5);
+    expect(queryRaw.mock.calls[2][0].join("")).toContain("FOR UPDATE OF r, w");
     expect(executeRaw).toHaveBeenCalledTimes(2);
   });
 
