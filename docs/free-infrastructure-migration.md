@@ -381,3 +381,12 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Consumer logs now include the continuation ID for execution failures without logging message contents or credentials.
 - Added a unit test asserting malformed payload archival.
 - No tests were executed and no PGMQ extension, queue, database, Railway service, or deployment was changed.
+
+
+### Fourteenth-pass review: repeated PGMQ delivery diagnostics (2026-12-03)
+
+- Confirmed that the worker runs stale-run recovery at startup and every 60 seconds, using a five-minute heartbeat threshold. A claimed continuation abandoned by a crashed worker is therefore reconciled to a terminal FAILED state; its message can be acknowledged on a later delivery after that durable state is observed.
+- A failure before a continuation claim is acquired (for example, a transient database failure during lookup or plan resolution) cannot safely be converted to FAILED based only on queue delivery count. The consumer now reads PGMQ's `read_ct` and emits a warning from the fifth delivery onward, including only the continuation ID and delivery count. It deliberately leaves the message unacknowledged and does not archive or discard a valid continuation automatically.
+- Confirmed that the dispatcher's INNER JOIN to WorkflowRun is consistent with the schema's cascading foreign key: deleting a run also deletes its continuation rows. A workflow detached from its workspace remains addressable and is terminalized by the claim/executor cleanup paths.
+- Added a regression test that repeated delivery raises a diagnostic but does not acknowledge a continuation after an execution/persistence exception.
+- This is source-only hardening. The test, PostgreSQL/PGMQ integration, migration replay, typecheck and lint have not been run. No PGMQ extension, queue, Supabase schema, Railway service, production flag or deployment was changed.
