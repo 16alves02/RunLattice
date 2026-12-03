@@ -453,3 +453,13 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Any stale run with a RUNNING step, mismatched claim/cursor, or no matching PGMQ continuation still follows the fail-closed recovery path. Interrupted action steps remain OUTCOME_UNKNOWN and are never automatically replayed.
 - Added a regression test for safe pre-step release. Updated existing recovery test mocks for the additional run/continuation/step lookups.
 - Source-only change. Tests, typecheck, lint, migration replay, and real PostgreSQL/PGMQ crash tests have not been executed. No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
+
+
+### Twenty-first-pass review: redelivery after pre-step recovery (2026-12-03)
+
+- Verified that PGMQ dispatch publishes only PENDING continuations. A safely released continuation is restored to DISPATCHED, so the dispatcher does not create a second queue message for it.
+- The original PGMQ message remains unacknowledged when execution fails before the step ledger is created. After its visibility timeout expires, it can be delivered again; the database claim token and cursor checks fence the old Worker from creating a step after recovery has released its lease.
+- Confirmed the stale-recovery interval is 60 seconds and the PGMQ visibility timeout is 120 seconds. Recovery waits for the five-minute stale heartbeat threshold, so the existing message should have become eligible for redelivery before the claim is released. This timing is source-level configuration review, not a live PGMQ timing test.
+- Corrected the Worker recovery log: it no longer claims every recovered run was marked FAILED, because pre-step PGMQ claims can now be safely returned to QUEUED.
+- No new queue message is sent during this recovery path, avoiding duplicate dispatch. Real queue visibility/redelivery and concurrent Worker behavior still require PostgreSQL/PGMQ integration tests.
+- No tests, typecheck, lint, migration replay, deployment, production configuration, Supabase schema, PGMQ activation, Railway service, or main-branch change was performed.
