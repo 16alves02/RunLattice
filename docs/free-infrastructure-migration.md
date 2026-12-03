@@ -411,3 +411,14 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Added explicit unit assertions for the dispatcher's `SKIP LOCKED` selection and the claim helper's workspace advisory lock plus run/workflow row lock ordering.
 - These unit assertions verify the intended SQL is issued, not real inter-process scheduling. A multi-Worker PostgreSQL/PGMQ integration test is still required to prove lock behavior, PGMQ visibility, crash recovery, and workspace limits under concurrent load. No tests were executed in this environment.
 - No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
+
+
+
+### Seventeenth-pass hardening: drain PGMQ work on Worker shutdown (2026-12-03)
+
+- The Worker shutdown handler previously cleared the PGMQ polling interval and immediately disconnected Prisma, but did not wait for a poll or the startup PGMQ dispatch/consume sequence that had already begun.
+- A signal during an active node could therefore close the database connection while the continuation executor was still persisting its result. The durable lease/recovery behavior prevented automatic external-action replay, but this was not a graceful drain.
+- The Worker now tracks the in-flight PGMQ poll task and the startup readiness task. Shutdown sets a stopping flag, clears the timer, waits for both tracked tasks to settle, and only then closes the remaining workers and disconnects Prisma.
+- The existing per-process poll guard remains in place; no poll starts after shutdown has begun.
+- This is a source-level lifecycle fix. The Worker has no dedicated process-shutdown integration test in this repository, and tests/typecheck/lint have not been run. A controlled SIGTERM test with a deliberately delayed node and PostgreSQL/PGMQ is still required.
+- No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
