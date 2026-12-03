@@ -71,7 +71,7 @@ export async function DELETE(request: Request, context: RouteContext) {
       }, { maxWait: 10_000, timeout: 15_000 });
 
       if (!googleResult.ok) return NextResponse.json({ error: googleResult.error }, { status: googleResult.status });
-      return NextResponse.json({ success: true, remoteAuthorizationRetained: "shared" in googleResult && googleResult.shared });
+      return NextResponse.json({ success: true, remoteAuthorizationRetained: "shared" in googleResult && googleResult.shared, remoteAuthorizationRevoked: !("shared" in googleResult && googleResult.shared) });
     }
 
     if (connection.provider === "slack") {
@@ -152,14 +152,14 @@ export async function DELETE(request: Request, context: RouteContext) {
       }, { maxWait: 10_000, timeout: 30_000 });
 
       if (!slackResult.ok) return NextResponse.json({ error: slackResult.error }, { status: slackResult.status });
-      return NextResponse.json({ success: true, remoteAuthorizationRetained: "shared" in slackResult && slackResult.shared });
+      return NextResponse.json({ success: true, remoteAuthorizationRetained: "shared" in slackResult && slackResult.shared, remoteAuthorizationRevoked: !("shared" in slackResult && slackResult.shared) });
     }
 
     const result = await prisma.integrationConnection.deleteMany({
       where: { id, organizationId: access.context.organizationId },
     });
     if (result.count === 0) return NextResponse.json({ error: "Integration connection not found." }, { status: 404 });
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, remoteAuthorizationRevoked: false });
   } catch (error) {
     console.error("Unable to remove integration connection:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "The integration connection could not be removed." }, { status: 503 });
