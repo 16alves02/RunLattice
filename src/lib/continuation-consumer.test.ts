@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { consumeWorkflowContinuationBatch } from "@/lib/continuation-consumer";
+import { CONTINUATION_REDELIVERY_WARNING_COUNT, consumeWorkflowContinuationBatch } from "@/lib/continuation-consumer";
 
 function createDatabase(messages: unknown[], acknowledgements: unknown[] = [], continuationState?: unknown) {
   const queryRaw = vi.fn();
@@ -43,6 +43,24 @@ describe("consumeWorkflowContinuationBatch", () => {
 
     expect(result).toEqual({ read: 1, acknowledged: 0, deferred: 1 });
     expect(queryRaw).toHaveBeenCalledOnce();
+  });
+
+  it("warns about repeated delivery without abandoning a non-terminal continuation", async () => {
+    const { database, queryRaw } = createDatabase([
+      { msg_id: 15 as unknown as bigint, read_ct: CONTINUATION_REDELIVERY_WARNING_COUNT, message: { continuationId: "continuation-repeated" } },
+    ]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const execute = vi.fn().mockRejectedValue(new Error("temporary persistence failure"));
+
+    const result = await consumeWorkflowContinuationBatch(database as never, { execute });
+
+    expect(result).toEqual({ read: 1, acknowledged: 0, deferred: 0 });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("delivered repeatedly"), {
+      continuationId: "continuation-repeated",
+      readCount: CONTINUATION_REDELIVERY_WARNING_COUNT,
+    });
+    expect(queryRaw).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it("keeps a duplicate message while another worker still owns the claim", async () => {
