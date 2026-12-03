@@ -463,3 +463,12 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Corrected the Worker recovery log: it no longer claims every recovered run was marked FAILED, because pre-step PGMQ claims can now be safely returned to QUEUED.
 - No new queue message is sent during this recovery path, avoiding duplicate dispatch. Real queue visibility/redelivery and concurrent Worker behavior still require PostgreSQL/PGMQ integration tests.
 - No tests, typecheck, lint, migration replay, deployment, production configuration, Supabase schema, PGMQ activation, Railway service, or main-branch change was performed.
+
+
+### Twenty-second-pass review: multi-step stale recovery boundaries (2026-12-03)
+
+- Reviewed stale recovery against the workflow-step ledger schema and the one-node PGMQ executor. Safe pre-step release is based on the absence of any RUNNING step for the run, not the absence of step history. Earlier SUCCEEDED steps therefore do not prevent release of a matching current claim when no current step ledger has been created.
+- When a RUNNING step exists, the run remains on the fail-closed path. Only RUNNING action steps are changed to OUTCOME_UNKNOWN; RUNNING non-action steps become FAILED. Previously completed steps are excluded from both updates because both updates filter by status RUNNING.
+- Added regression coverage for a run with completed historical steps and a current pre-step claim, and for a run with completed historical actions plus a currently interrupted action. The tests also assert that the recovery queries only RUNNING step rows.
+- During this pass, corrected two stale-recovery test expectations to match the implementation's actual query order: no-candidate recovery returns before reading run/step state, while a candidate whose conditional run transition affects zero rows has already performed the initial state lookups.
+- These are source-level test changes; tests, typecheck, lint, migration replay, and real PostgreSQL/PGMQ crash tests have not been executed. No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
