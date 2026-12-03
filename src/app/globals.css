@@ -343,3 +343,18 @@ h1 { font-size:27px; line-height:1.2; letter-spacing:-1px; margin:0 0 8px; }
   text-transform: uppercase;
 }
 .integration-roadmap span { line-height: 1.55; }
+
+
+/* Workspace member management */
+.member-panel { padding:18px; }
+.member-panel .page-heading { margin-bottom:16px; }
+.member-list { display:grid; gap:10px; }
+.member-row { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:12px 0; border-bottom:1px solid var(--border); }
+.member-row:last-child { border-bottom:0; }
+.inline-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-width:150px; }
+.inline-actions .field-input { width:auto; min-width:105px; }
+.notice { margin:0; padding:11px 13px; border:1px solid #345b43; border-radius:9px; color:#a9dfba; background:#142019; font-size:11px; }
+@media(max-width:640px) {
+  .member-row { align-items:flex-start; flex-direction:column; }
+  .inline-actions { width:100%; justify-content:flex-start; }
+}
