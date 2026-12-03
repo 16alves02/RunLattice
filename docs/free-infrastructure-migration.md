@@ -323,3 +323,11 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 These are source changes only. They have not been typechecked or tested against PostgreSQL. PGMQ remains disabled in production, and no Supabase schema or Railway service was changed.
 
 - The continuation claim now locks both the run row and its workflow row after taking the workspace advisory lock. This prevents a concurrent workflow pause/deactivation from racing past the active-state check during admission.
+
+
+### Eighth-pass hardening: stale runs without heartbeat timestamps (2026-12-03)
+
+- Stale-run recovery now uses `COALESCE(heartbeatAt, startedAt, createdAt)` to identify abandoned RUNNING records. This prevents legacy or partially written records with a null heartbeat from remaining RUNNING indefinitely.
+- The matching Prisma update is constrained to the same fallback ordering: first stale heartbeat, then null heartbeat with stale `startedAt`, then null heartbeat and null `startedAt` with stale `createdAt`.
+- Added a focused unit test for the legacy null-heartbeat path and assertions for the fallback query and update predicate.
+- This remains a source-only change. The tests have not been executed, and no production database was modified.
