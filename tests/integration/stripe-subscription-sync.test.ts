@@ -118,6 +118,7 @@ async function deliverInvoice(input: {
 describe("Stripe subscription synchronization", () => {
   let organizationId: string | undefined;
   let unconfiguredPriceEventId: string | undefined;
+  let failedInvoiceEventId: string | undefined;
 
   beforeEach(() => {
     process.env.STRIPE_SECRET_KEY = "sk_test_runlattice_integration_key";
@@ -138,6 +139,10 @@ describe("Stripe subscription synchronization", () => {
       await prisma.stripeEvent.deleteMany({ where: { id: unconfiguredPriceEventId } });
       unconfiguredPriceEventId = undefined;
     }
+    if (failedInvoiceEventId) {
+      await prisma.stripeEvent.deleteMany({ where: { id: failedInvoiceEventId } });
+      failedInvoiceEventId = undefined;
+    }
     if (organizationId) {
       await prisma.stripeEvent.deleteMany({ where: { organizationId } });
       await prisma.organization.deleteMany({ where: { id: organizationId } });
@@ -150,8 +155,9 @@ describe("Stripe subscription synchronization", () => {
     await prisma.organization.create({
       data: { id: organizationId, name: "Invoice customer mismatch", slug: `billing-invoice-${organizationId}` },
     });
+    failedInvoiceEventId = `evt_invoice_mismatch_${randomUUID()}`;
     const response = await deliverInvoice({
-      eventId: `evt_invoice_mismatch_${randomUUID()}`,
+      eventId: failedInvoiceEventId,
       invoiceCustomerId: `cus_wrong_${randomUUID()}`,
       subscriptionId: `sub_invoice_${randomUUID()}`,
       subscriptionCustomerId: `cus_right_${randomUUID()}`,
