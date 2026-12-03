@@ -58,16 +58,13 @@ export async function syncStripeSubscription(
 ) {
   const customerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
   const existingCustomer = await prisma.billingCustomer.findUnique({ where: { stripeCustomerId: customerId } });
-  const organizationId = existingCustomer?.organizationId || knownOrganizationId || subscription.metadata.organizationId;
-  if (!organizationId) throw new Error("Stripe subscription is not associated with a RunLattice workspace.");
-
-  if (!existingCustomer) {
-    await prisma.billingCustomer.upsert({
-      where: { organizationId },
-      create: { organizationId, stripeCustomerId: customerId },
-      update: { stripeCustomerId: customerId },
-    });
+  const metadataOrganizationId = subscription.metadata.organizationId;
+  const assertedOrganizationId = knownOrganizationId || metadataOrganizationId;
+  if (existingCustomer && assertedOrganizationId && existingCustomer.organizationId !== assertedOrganizationId) {
+    throw new Error("Stripe customer is already assigned to a different RunLattice workspace.");
   }
+  const organizationId = existingCustomer?.organizationId || assertedOrganizationId;
+  if (!organizationId) throw new Error("Stripe subscription is not associated with a RunLattice workspace.");
 
   const billingItem = subscription.items.data[0];
   const priceId = billingItem?.price.id;
@@ -94,6 +91,13 @@ export async function syncStripeSubscription(
     // Serialize subscription snapshots per workspace so an older Stripe event
     // cannot overwrite a newer event that was committed concurrently.
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
+    const customerForWorkspace = await transaction.billingCustomer.findUnique({ where: { organizationId } });
+    if (customerForWorkspace && customerForWorkspace.stripeCustomerId !== customerId) {
+      throw new Error("RunLattice workspace is already assigned to a different Stripe customer.");
+    }
+    if (!customerForWorkspace) {
+      await transaction.billingCustomer.create({ data: { organizationId, stripeCustomerId: customerId } });
+    }
     const current = await transaction.billingSubscription.findUnique({ where: { organizationId } });
     if (current?.stripeEventCreatedAt && current.stripeEventCreatedAt.getTime() > eventCreatedAt.getTime()) {
       return;
