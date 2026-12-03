@@ -14,7 +14,7 @@ function createDatabase(queryResults: unknown[], executeResults: number[] = [1, 
   const database = {
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
   };
-  return { database, queryRaw, executeRaw };
+  return { database, queryRaw, executeRaw, transaction };
 }
 
 const now = new Date("2026-12-03T10:00:00.000Z");
@@ -324,7 +324,7 @@ describe("claimWorkflowContinuation", () => {
   });
 
   it("applies the downgraded free-plan concurrency limit inside the workspace lock", async () => {
-    const { database, queryRaw, executeRaw } = createDatabase([
+    const { database, queryRaw, executeRaw, transaction } = createDatabase([
       [{ runId: "run-1", organizationId: "org-1" }],
       [],
       [{
@@ -338,8 +338,7 @@ describe("claimWorkflowContinuation", () => {
       [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
       [{ count: 1 }],
     ]);
-    const transaction = (database.$transaction as ReturnType<typeof vi.fn>).mock.calls[0];
-    void transaction;
+    transaction.billingSubscription.findUnique.mockResolvedValue(null);
 
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-1",
