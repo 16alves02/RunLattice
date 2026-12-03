@@ -19,16 +19,16 @@ export async function refreshWorkflowContinuationHeartbeat(
     });
     if (run.count !== 1) return false;
 
-    const continuation = await transaction.workflowRunContinuation.updateMany({
+    const continuation = await transaction.workflowRunContinuation.findFirst({
       where: {
         id: input.continuationId,
         runId: input.runId,
         status: "CLAIMED",
         claimToken: input.leaseToken,
       },
-      data: { claimedAt: { not: null } },
+      select: { id: true },
     });
-    if (continuation.count !== 1) {
+    if (!continuation) {
       throw new Error("The continuation claim changed while refreshing its run heartbeat.");
     }
 
