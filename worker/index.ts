@@ -526,6 +526,7 @@ const scheduleWorker = new Worker<{ workflowId: string }>("workflow-schedules", 
   if (!workflow.organizationId) return { skipped: true, reason: "Scheduled workflow has no workspace." };
   const quota = await createQuotaBoundWorkflowRun({
     organizationId: workflow.organizationId,
+    workflowId: workflow.id,
     create: (transaction) => {
       const input = { triggerType: "SCHEDULE", scheduledAt: new Date().toISOString() };
       return transaction.workflowRun.create({
@@ -540,7 +541,7 @@ const scheduleWorker = new Worker<{ workflowId: string }>("workflow-schedules", 
     },
   });
   if (!quota.allowed) {
-    console.warn(`[scheduler] skipped scheduled run for workspace at monthly quota (${quota.used}/${quota.limit})`);
+    console.warn(`[scheduler] skipped scheduled run: ${quota.reason} (${quota.used}/${quota.limit})`);
     return { skipped: true, reason: "Workspace monthly run quota reached." };
   }
   console.info(`[scheduler] queued scheduled run ${quota.data.id}`);
