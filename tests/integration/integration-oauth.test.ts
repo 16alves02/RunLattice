@@ -244,4 +244,39 @@ describe("Google and Slack OAuth connection security", () => {
     expect(await prisma.integrationConnection.findUnique({ where: { id: connection.id } })).toBeNull();
   });
 
+  it("saves a Google account only after the same verified account survives the identity lock", async () => {
+    const started = await startGoogleOAuth(new Request("https://runlattice.test/api/integrations/google/connect", {
+      headers: { cookie: "test-session" },
+    }));
+    expect(started.status).toBe(302);
+    const state = new URL(started.headers.get("location")!).searchParams.get("state");
+    expect(state).toBeTruthy();
+    const email = "verified-google@example.test";
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        access_token: "google-access-test",
+        refresh_token: "google-refresh-test",
+        expires_in: 3600,
+        scope: "openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/spreadsheets",
+        token_type: "Bearer",
+      }))
+      .mockResolvedValueOnce(jsonResponse({ email, email_verified: true }))
+      .mockResolvedValueOnce(jsonResponse({ email, email_verified: true })));
+    const finished = await finishGoogleOAuth(new Request(
+      `https://runlattice.test/api/integrations/google/callback?state=${state}&code=one-time-code`,
+      { headers: { cookie: "test-session" } },
+    ));
+    expect(finished.status).toBe(303);
+    expect(new URL(finished.headers.get("location")!).searchParams.get("google")).toBe("connected");
+    const saved = await prisma.integrationConnection.findFirstOrThrow({
+      where: { organizationId: workspace.organizationId, provider: "google", name: email },
+    });
+    const credentials = JSON.parse(decryptSecret(saved.credentialsCiphertext, `${workspace.organizationId}:google`));
+    expect(credentials).toMatchObject({
+      accessToken: "google-access-test",
+      refreshToken: "google-refresh-test",
+      email,
+    });
+  });
+
 });
