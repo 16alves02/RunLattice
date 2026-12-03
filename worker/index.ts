@@ -820,9 +820,21 @@ async function assertPgmqExecutionReady() {
     throw new Error("PGMQ queue workflow_continuations is missing. Create it only after enabling the extension and reviewing the migration plan.");
   }
 
-  const running = await prisma.workflowRun.count({ where: { status: "RUNNING" } });
-  if (running > 0) {
-    throw new Error("PGMQ execution cannot start while legacy workflow runs are still RUNNING.");
+  const legacyRunning = await prisma.workflowRun.count({
+    where: {
+      status: "RUNNING",
+      NOT: {
+        continuations: {
+          some: {
+            status: "CLAIMED",
+            claimToken: { not: null },
+          },
+        },
+      },
+    },
+  });
+  if (legacyRunning > 0) {
+    throw new Error("PGMQ execution cannot start while legacy workflow runs without a claimed continuation are still RUNNING.");
   }
 
   const unseeded = await prisma.$queryRaw<Array<{ count: number }>>`
