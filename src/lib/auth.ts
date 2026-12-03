@@ -10,6 +10,15 @@ const secret = process.env.BETTER_AUTH_SECRET;
 const production = process.env.NODE_ENV === "production";
 const emailConfigured = Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 
+async function getWorkspaceMemberLimit(organizationId: string) {
+  const subscription = await prisma.billingSubscription.findUnique({
+    where: { organizationId },
+    select: { plan: true, status: true, currentPeriodEnd: true },
+  });
+  const plan = resolveEntitledPlan(subscription);
+  return PLAN_LIMITS[plan].members;
+}
+
 // Never allow production authentication to fall back to a public development secret
 // or a localhost-only origin configuration.
 const trustedOrigins = process.env.BETTER_AUTH_TRUSTED_ORIGINS
@@ -91,13 +100,11 @@ export const auth = betterAuth({
         text: ` ${inviter.user.name} invited you to join the workspace "${organizationRecord.name}" on RunLattice.\n\nAccept the invitation: ${invitationUrl.toString()}\n\nThis invitation expires in 7 days. If you were not expecting this invitation, you can ignore this email.`,
       });
     },
-    membershipLimit: async (_user, organizationRecord) => {
-      const subscription = await prisma.billingSubscription.findUnique({
-        where: { organizationId: organizationRecord.id },
-        select: { plan: true, status: true, currentPeriodEnd: true },
-      });
-      const plan = resolveEntitledPlan(subscription);
-      return PLAN_LIMITS[plan].members;
+    membershipLimit: async (_user, organizationRecord) => getWorkspaceMemberLimit(organizationRecord.id),
+    invitationLimit: async ({ organization }) => {
+      const memberLimit = await getWorkspaceMemberLimit(organization.id);
+      const currentMembers = await prisma.member.count({ where: { organizationId: organization.id } });
+      return Math.max(0, memberLimit - currentMembers);
     },
   })],
   // Railway's public HTTP edge overwrites X-Real-IP with the connecting client IP.
