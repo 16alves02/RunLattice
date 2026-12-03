@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
-import { ensureActiveWorkspace } from "@/lib/auth-workspace-client";
+import { ensureActiveWorkspace, getSafeInternalPath } from "@/lib/auth-workspace-client";
 import { BrandLogo } from "@/components/brand-logo";
 
 export default function SignUpPage() {
@@ -20,8 +20,7 @@ export default function SignUpPage() {
     setError("");
     setLoading(true);
     try {
-      const requestedDestination = new URLSearchParams(window.location.search).get("callbackURL");
-      const destination = requestedDestination?.startsWith("/") && !requestedDestination.startsWith("//") ? requestedDestination : "/onboarding";
+      const destination = getSafeInternalPath(new URLSearchParams(window.location.search).get("callbackURL"), "/onboarding");
       const result = await authClient.signUp.email({ name, email, password, callbackURL: destination });
       if (result.error) throw new Error(result.error.message || "Unable to create your account.");
       if (!result.data?.token) {
