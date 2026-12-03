@@ -59,6 +59,9 @@ export async function syncStripeSubscription(
   const customerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
   const existingCustomer = await prisma.billingCustomer.findUnique({ where: { stripeCustomerId: customerId } });
   const metadataOrganizationId = subscription.metadata.organizationId;
+  if (knownOrganizationId && metadataOrganizationId && knownOrganizationId !== metadataOrganizationId) {
+    throw new Error("Stripe subscription metadata does not match the verified workspace association.");
+  }
   const assertedOrganizationId = knownOrganizationId || metadataOrganizationId;
   if (existingCustomer && assertedOrganizationId && existingCustomer.organizationId !== assertedOrganizationId) {
     throw new Error("Stripe customer is already assigned to a different RunLattice workspace.");
@@ -105,6 +108,10 @@ export async function syncStripeSubscription(
       });
     }
     const current = await transaction.billingSubscription.findUnique({ where: { organizationId } });
+    if (current && current.stripeSubscriptionId !== subscription.id
+      && ["active", "trialing", "past_due", "paused"].includes(current.status)) {
+      throw new Error("Workspace already has a different non-terminal Stripe subscription.");
+    }
     if (current?.stripeEventCreatedAt && current.stripeEventCreatedAt.getTime() > eventCreatedAt.getTime()) {
       return;
     }
