@@ -22,7 +22,7 @@ describe("consumeWorkflowContinuationBatch", () => {
   it("acknowledges a message only after its continuation has a durable result", async () => {
     const { database, queryRaw } = createDatabase(
       [{ msg_id: 11 as unknown as bigint, message: { continuationId: "continuation-1" } }],
-      [[{ deleted: true }]],
+      [[{ archived: true }]],
     );
     const execute = vi.fn().mockResolvedValue({ status: "completed", runId: "run-1" });
 
@@ -58,7 +58,7 @@ describe("consumeWorkflowContinuationBatch", () => {
     expect(queryRaw).toHaveBeenCalledOnce();
   });
 
-  it("acknowledges malformed messages instead of poisoning the queue", async () => {
+  it("archives malformed messages for inspection instead of deleting them", async () => {
     const { database } = createDatabase(
       [{ msg_id: 14 as unknown as bigint, message: { continuationId: 7 } }],
       [[{ deleted: true }]],
@@ -68,6 +68,7 @@ describe("consumeWorkflowContinuationBatch", () => {
     const result = await consumeWorkflowContinuationBatch(database as never, { execute });
 
     expect(result).toEqual({ read: 1, acknowledged: 1, deferred: 0 });
+    expect(queryRaw.mock.calls[1][0]).toContain("pgmq.archive");
     expect(execute).not.toHaveBeenCalled();
   });
 
