@@ -20,14 +20,16 @@ export default function SignUpPage() {
     setError("");
     setLoading(true);
     try {
-      const result = await authClient.signUp.email({ name, email, password, callbackURL: "/onboarding" });
+      const requestedDestination = new URLSearchParams(window.location.search).get("callbackURL");
+      const destination = requestedDestination?.startsWith("/") && !requestedDestination.startsWith("//") ? requestedDestination : "/onboarding";
+      const result = await authClient.signUp.email({ name, email, password, callbackURL: destination });
       if (result.error) throw new Error(result.error.message || "Unable to create your account.");
       if (!result.data?.token) {
         router.push("/thank-you");
         return;
       }
-      await ensureActiveWorkspace(`${name.trim()}'s workspace`);
-      router.push("/");
+      if (!destination.startsWith("/accept-invitation")) await ensureActiveWorkspace(`${name.trim()}'s workspace`);
+      router.push(destination);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create your account.");
       setLoading(false);
