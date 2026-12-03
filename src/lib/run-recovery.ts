@@ -64,7 +64,6 @@ export async function recoverStaleWorkflowRuns(
 
     const releasedRunIds: string[] = [];
     for (const continuation of safelyReleasable) {
-      const releasedAt = now;
       const runUpdate = await transaction.workflowRun.updateMany({
         where: {
           id: continuation.runId,
