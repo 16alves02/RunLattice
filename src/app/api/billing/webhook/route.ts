@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { getStripe } from "@/lib/stripe";
@@ -48,7 +49,7 @@ async function handleEvent(event: Stripe.Event): Promise<{
         update: { stripeCustomerId },
       });
       const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
-      await syncStripeSubscription(subscription, organizationId);
+      await syncStripeSubscription(subscription, organizationId, new Date(event.created * 1000));
       return { organizationId, objectId: subscriptionId };
     }
     case "customer.subscription.created":
@@ -57,7 +58,7 @@ async function handleEvent(event: Stripe.Event): Promise<{
     case "customer.subscription.paused":
     case "customer.subscription.resumed": {
       const subscription = event.data.object as Stripe.Subscription;
-      await syncStripeSubscription(subscription);
+      await syncStripeSubscription(subscription, undefined, new Date(event.created * 1000));
       const stripeCustomerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
       return {
         organizationId: await organizationForCustomer(stripeCustomerId),
@@ -90,11 +91,12 @@ async function handleEvent(event: Stripe.Event): Promise<{
       const invoice = event.data.object as Stripe.Invoice;
       const stripeCustomerId = customerId(invoice.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
       const organizationId = await organizationForCustomer(stripeCustomerId);
-      if (stripeCustomerId) {
-        await prisma.billingSubscription.updateMany({
-          where: { stripeCustomerId },
-          data: { status: "past_due" },
-        });
+      const subscriptionId = invoiceSubscriptionId(invoice);
+      if (subscriptionId) {
+        // Reconcile against Stripe's current subscription snapshot. An old
+        // failed-invoice event must not blindly downgrade a newer paid state.
+        const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
+        await syncStripeSubscription(subscription, undefined, new Date(event.created * 1000));
       }
       return { organizationId, objectId: invoice.id, actionRequired: true };
     }
@@ -154,26 +156,58 @@ export async function POST(request: Request) {
   }
 
   try {
-    const previous = await prisma.stripeEvent.findUnique({ where: { id: event.id } });
-    if (previous?.processedAt) return NextResponse.json({ received: true, duplicate: true });
-
+    const now = new Date();
+    const claimToken = randomUUID();
     await prisma.stripeEvent.upsert({
       where: { id: event.id },
-      create: { id: event.id, type: event.type, objectId: (event.data.object as { id?: string }).id ?? null },
+      create: {
+        id: event.id,
+        type: event.type,
+        objectId: (event.data.object as { id?: string }).id ?? null,
+        stripeCreatedAt: new Date(event.created * 1000),
+      },
       update: {},
     });
+
+    const claim = await prisma.stripeEvent.updateMany({
+      where: {
+        id: event.id,
+        processedAt: null,
+        OR: [{ processingUntil: null }, { processingUntil: { lt: now } }],
+      },
+      data: {
+        processingToken: claimToken,
+        processingUntil: new Date(now.getTime() + 120_000),
+        stripeCreatedAt: new Date(event.created * 1000),
+      },
+    });
+    if (claim.count !== 1) {
+      const current = await prisma.stripeEvent.findUnique({ where: { id: event.id }, select: { processedAt: true } });
+      if (current?.processedAt) return NextResponse.json({ received: true, duplicate: true });
+      return NextResponse.json({ error: "This Stripe event is already being processed. Retry delivery." }, { status: 409 });
+    }
+
     const context = await handleEvent(event);
-    await prisma.stripeEvent.update({
-      where: { id: event.id },
+    const completed = await prisma.stripeEvent.updateMany({
+      where: { id: event.id, processingToken: claimToken, processedAt: null },
       data: {
         ...(context.organizationId ? { organizationId: context.organizationId } : {}),
         ...(context.objectId ? { objectId: context.objectId } : {}),
         actionRequired: context.actionRequired ?? false,
         processedAt: new Date(),
+        processingToken: null,
+        processingUntil: null,
       },
     });
+    if (completed.count !== 1) throw new Error("Stripe event processing lease was lost before acknowledgement.");
     return NextResponse.json({ received: true });
   } catch (error) {
+    await prisma.stripeEvent.updateMany({
+      where: { id: event.id, processingToken: { not: null }, processedAt: null },
+      data: { processingToken: null, processingUntil: null },
+    }).catch((releaseError) => {
+      console.error("[billing] Could not release Stripe event claim:", releaseError instanceof Error ? releaseError.message : "Unknown error");
+    });
     console.error("[billing] Stripe event processing failed:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "Webhook processing failed. Stripe may retry this event." }, { status: 500 });
   }
