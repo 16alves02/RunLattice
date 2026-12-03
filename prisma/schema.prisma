@@ -388,6 +388,7 @@ model BillingSubscription {
   currentPeriodEnd     DateTime?
   cancelAtPeriodEnd    Boolean      @default(false)
   trialEndsAt          DateTime?
+  stripeEventCreatedAt DateTime?
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -402,6 +403,9 @@ model StripeEvent {
   organizationId String?
   objectId       String?
   actionRequired Boolean       @default(false)
+  stripeCreatedAt DateTime?
+  processingToken String?       @unique
+  processingUntil DateTime?
   createdAt      DateTime      @default(now())
   processedAt    DateTime?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
