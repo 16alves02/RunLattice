@@ -1,15 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { findFirst, deleteMany, getRequestWorkspace, canManageWorkspace, syncWorkflowSchedule } = vi.hoisted(() => ({
-  findFirst: vi.fn(),
-  deleteMany: vi.fn(),
-  getRequestWorkspace: vi.fn(),
-  canManageWorkspace: vi.fn(),
-  syncWorkflowSchedule: vi.fn(),
-}));
+const {
+  findFirst, deleteMany, workflowUpdateMany, runCount, queryRaw, transaction,
+  getRequestWorkspace, canManageWorkspace, syncWorkflowSchedule,
+} = vi.hoisted(() => {
+  const findFirst = vi.fn();
+  const deleteMany = vi.fn();
+  const workflowUpdateMany = vi.fn();
+  const runCount = vi.fn();
+  const queryRaw = vi.fn();
+  const transaction = {
+    $queryRaw: queryRaw,
+    workflow: { updateMany: workflowUpdateMany, deleteMany },
+    workflowRun: { count: runCount },
+  };
+  return {
+    findFirst, deleteMany, workflowUpdateMany, runCount, queryRaw, transaction,
+    getRequestWorkspace: vi.fn(),
+    canManageWorkspace: vi.fn(),
+    syncWorkflowSchedule: vi.fn(),
+  };
+});
 
 vi.mock("@/lib/prisma", () => ({
-  prisma: { workflow: { findFirst, deleteMany } },
+  prisma: { workflow: { findFirst, deleteMany }, $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) },
 }));
 vi.mock("@/lib/workspace", () => ({
   getRequestWorkspace,
@@ -24,7 +38,10 @@ import { DELETE, GET } from "@/app/api/workflows/[id]/route";
 describe("DELETE /api/workflows/[id]", () => {
   beforeEach(() => {
     findFirst.mockReset();
-    deleteMany.mockReset();
+    deleteMany.mockReset().mockResolvedValue({ count: 1 });
+    workflowUpdateMany.mockReset().mockResolvedValue({ count: 1 });
+    runCount.mockReset().mockResolvedValue(0);
+    queryRaw.mockReset().mockResolvedValue([]);
     getRequestWorkspace.mockReset();
     canManageWorkspace.mockReset();
     syncWorkflowSchedule.mockReset();
@@ -34,7 +51,6 @@ describe("DELETE /api/workflows/[id]", () => {
     });
     canManageWorkspace.mockReturnValue(true);
     syncWorkflowSchedule.mockResolvedValue(true);
-    deleteMany.mockResolvedValue({ count: 1 });
   });
 
   it("does not touch the shared scheduler for a workflow outside the workspace", async () => {
@@ -50,7 +66,7 @@ describe("DELETE /api/workflows/[id]", () => {
     expect(deleteMany).not.toHaveBeenCalled();
   });
 
-  it("removes a scheduler only after verifying workspace ownership", async () => {
+  it("pauses under the workspace lock, removes the scheduler, then deletes when no runs are active", async () => {
     findFirst.mockResolvedValue({ id: "workflow-owned" });
 
     const response = await DELETE(
@@ -68,6 +84,25 @@ describe("DELETE /api/workflows/[id]", () => {
       where: { id: "workflow-owned", organizationId: "workspace-owner" },
     });
   });
+  it("keeps the workflow paused and preserves run history while queued or running executions exist", async () => {
+    findFirst.mockResolvedValue({ id: "workflow-owned" });
+    runCount.mockResolvedValue(2);
+
+    const response = await DELETE(
+      new Request("http://localhost/api/workflows/workflow-owned", { method: "DELETE" }),
+      { params: Promise.resolve({ id: "workflow-owned" }) },
+    );
+
+    expect(response.status).toBe(409);
+    expect(workflowUpdateMany).toHaveBeenCalledWith({
+      where: { id: "workflow-owned", organizationId: "workspace-owner" },
+      data: { status: "PAUSED" },
+    });
+    expect(syncWorkflowSchedule).toHaveBeenCalledOnce();
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({ activeRuns: 2 });
+  });
+
 });
 
 
