@@ -279,3 +279,11 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 - BullMQ publication and PostgreSQL state changes are not atomic. The eventual PGMQ adapter must enqueue and transition dispatch state in one PostgreSQL transaction. A BullMQ adapter, if used temporarily, must use stable continuation IDs and rely on the database claim as the final duplicate fence.
 - A claimed continuation is not automatically reclaimed after a crash. The existing stale-run recovery still fails the run and preserves `OUTCOME_UNKNOWN` for interrupted external actions. Automatic resumption is intentionally deferred until worker heartbeat, claim renewal, safe internal-step retry, and external-action idempotency rules are implemented together.
 - The new migration and unit tests have not been executed against PostgreSQL or the project toolchain. Do not apply the migration to production, deploy, merge, or remove Railway/Redis resources based on this work.
+
+
+#### PGMQ compatibility notes checked against current Supabase documentation
+
+- PGMQ's `read` operation hides a message for a visibility timeout; if it is not deleted or archived before that timeout expires, it becomes visible again. The database claim token therefore remains the final execution fence; queue delivery semantics alone do not make external side effects exactly-once.
+- Supabase documents `pgmq.send(queue_name, msg, delay)`, `pgmq.read(queue_name, vt, qty)`, and explicit `delete` / `archive` operations. The dispatcher should enqueue and update the continuation row in the same PostgreSQL transaction; the consumer should acknowledge only after its database checkpoint commits.
+- Supabase's 2025 changelog documented a potential `delay` parameter behavior change between PGMQ 1.4.4 and 1.5.1. The target project currently has no PGMQ extension installed, so the exact version installed when the extension is enabled must be inspected before relying on delayed messages. Until then, do not build capacity retry around the `delay` argument.
+- The extension and queue have not been enabled or created in the live Supabase project. No database changes were made as part of this implementation pass.
