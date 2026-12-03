@@ -225,23 +225,60 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   const { id } = await context.params;
+  const organizationId = access.context.organizationId;
   try {
-    // Confirm workspace ownership before touching the shared scheduler.
-    // Otherwise a caller could remove another workspace's scheduled job by ID.
     const existing = await prisma.workflow.findFirst({
-      where: { id, organizationId: access.context.organizationId },
+      where: { id, organizationId },
       select: { id: true },
     });
     if (!existing) return NextResponse.json({ error: "Workflow not found." }, { status: 404 });
 
-    await syncWorkflowSchedule({ workflowId: id, status: "DRAFT", triggerType: "MANUAL", definition: { nodes: [], edges: [] } });
-    const result = await prisma.workflow.deleteMany({
-      where: { id, organizationId: access.context.organizationId },
+    // First make the workflow ineligible for new scheduled/webhook/manual claims.
+    // The workspace lock is shared with run admission, so deletion cannot race a
+    // run that has already entered its quota-bound creation transaction.
+    await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
+      await transaction.workflow.updateMany({
+        where: { id, organizationId },
+        data: { status: "PAUSED" },
+      });
     });
-    if (result.count === 0) return NextResponse.json({ error: "Workflow not found." }, { status: 404 });
+
+    // Removing the scheduler after the durable pause is safe: a tick already in
+    // flight rechecks workflow state before it can claim or create a run.
+    await syncWorkflowSchedule({
+      workflowId: id,
+      status: "PAUSED",
+      triggerType: "MANUAL",
+      definition: { nodes: [], edges: [] },
+    });
+
+    const deletion = await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
+      const activeRuns = await transaction.workflowRun.count({
+        where: {
+          workflowId: id,
+          status: { in: ["QUEUED", "RUNNING"] },
+        },
+      });
+      if (activeRuns > 0) return { deleted: false as const, activeRuns };
+
+      const result = await transaction.workflow.deleteMany({
+        where: { id, organizationId, status: "PAUSED" },
+      });
+      return { deleted: result.count === 1 as const, activeRuns: 0 };
+    });
+
+    if (deletion.activeRuns > 0) {
+      return NextResponse.json({
+        error: "The workflow was paused, but it still has queued or running executions. Let them finish or reconcile them before deleting the workflow.",
+        activeRuns: deletion.activeRuns,
+      }, { status: 409 });
+    }
+    if (!deletion.deleted) return NextResponse.json({ error: "Workflow not found." }, { status: 404 });
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Unable to delete workflow:", error instanceof Error ? error.message : "Unknown error");
-    return NextResponse.json({ error: "The workflow could not be deleted." }, { status: 503 });
+    return NextResponse.json({ error: "The workflow could not be deleted. It may have been paused for safety." }, { status: 503 });
   }
 }
