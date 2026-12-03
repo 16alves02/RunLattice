@@ -532,3 +532,5 @@ Reviewed the manual run route, signed webhook route, scheduled-run worker path, 
 - Scheduled-run quota exhaustion is logged and skipped; manual and webhook requests return HTTP 402 with usage/limit details. Duplicate webhook delivery IDs remain HTTP 409.
 
 The three known creation paths are covered by the shared admission helper. This was a source-level audit; the tests have been added but not executed, and no PostgreSQL concurrency test or typecheck/lint/build has been run. No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, Actions, or main-branch files were changed.
+
+- The integration suite also inserts WorkflowRun rows directly as worker fixtures; these are test setup records, not application admission paths. The current integration suite does not yet prove the quota helper's PostgreSQL lock behavior under concurrent requests. Add a dedicated database-backed quota race test before production acceptance.
