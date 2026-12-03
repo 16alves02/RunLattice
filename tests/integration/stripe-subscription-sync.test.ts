@@ -71,6 +71,50 @@ async function deliver(payload: string) {
   }));
 }
 
+async function deliverInvoice(input: {
+  eventId: string;
+  invoiceCustomerId: string;
+  subscriptionId: string;
+  subscriptionCustomerId: string;
+  organizationId: string;
+  eventType: "invoice.paid" | "invoice.payment_failed";
+}) {
+  const now = Math.floor(Date.now() / 1000);
+  const subscriptionPayload = JSON.parse(subscriptionEvent({
+    eventId: input.eventId,
+    subscriptionId: input.subscriptionId,
+    customerId: input.subscriptionCustomerId,
+    organizationId: input.organizationId,
+    priceId: "price_test_pro_month",
+    interval: "month",
+  })) as { data: { object: Stripe.Subscription } };
+  currentSubscriptionSnapshot = subscriptionPayload.data.object;
+  const payload = JSON.stringify({
+    id: input.eventId,
+    object: "event",
+    api_version: "2026-10-29",
+    created: now,
+    data: {
+      object: {
+        id: `in_${input.eventId}`,
+        object: "invoice",
+        customer: input.invoiceCustomerId,
+        parent: { subscription_details: { subscription: input.subscriptionId } },
+      },
+    },
+    livemode: false,
+    pending_webhooks: 1,
+    request: { id: null, idempotency_key: null },
+    type: input.eventType,
+  });
+  const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: webhookSecret });
+  return POST(new Request("http://localhost/api/billing/webhook", {
+    method: "POST",
+    headers: { "stripe-signature": signature },
+    body: payload,
+  }));
+}
+
 describe("Stripe subscription synchronization", () => {
   let organizationId: string | undefined;
   let unconfiguredPriceEventId: string | undefined;
@@ -99,6 +143,24 @@ describe("Stripe subscription synchronization", () => {
       await prisma.organization.deleteMany({ where: { id: organizationId } });
       organizationId = undefined;
     }
+  });
+
+  it("rejects a paid invoice whose customer differs from its subscription customer", async () => {
+    organizationId = randomUUID();
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Invoice customer mismatch", slug: `billing-invoice-${organizationId}` },
+    });
+    const response = await deliverInvoice({
+      eventId: `evt_invoice_mismatch_${randomUUID()}`,
+      invoiceCustomerId: `cus_wrong_${randomUUID()}`,
+      subscriptionId: `sub_invoice_${randomUUID()}`,
+      subscriptionCustomerId: `cus_right_${randomUUID()}`,
+      organizationId,
+      eventType: "invoice.paid",
+    });
+    expect(response.status).toBe(500);
+    expect(await prisma.billingSubscription.findUnique({ where: { organizationId } })).toBeNull();
+    expect(await prisma.billingCustomer.findUnique({ where: { organizationId } })).toBeNull();
   });
 
   it("maps signed monthly and annual Stripe subscription events to the selected Pro plan", async () => {
