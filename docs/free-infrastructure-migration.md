@@ -372,3 +372,12 @@ These are source changes only. They have not been typechecked or tested against 
 The continuation claim lookup now distinguishes a missing continuation from an existing continuation whose workflow has no workspace association. The latter is finalized atomically: the queued run becomes CANCELLED and the dispatched continuation becomes FAILED, with affected-row checks. A run-scoped advisory lock is used for this detached state because no workspace lock key is available. The executor's early detached/inactive path now applies the same affected-row checks and clears run lease/heartbeat fields. Added a regression test for an active workflow with a null organization association.
 
 This is source-level implementation only. Tests have not been executed; no database migration, PGMQ activation, Railway change, deployment, or main-branch change was performed.
+
+
+### Thirteenth-pass hardening: malformed PGMQ payload retention (2026-12-03)
+
+- Malformed queue payloads are now archived with PGMQ instead of being permanently deleted. This preserves evidence for diagnosis while removing invalid messages from the active queue.
+- Execution exceptions remain unacknowledged. They are not blindly archived after an arbitrary delivery count because the worker may have failed during persistence or after an external side effect; stale-run recovery and the continuation claim fence must determine the durable outcome before a message can be acknowledged.
+- Consumer logs now include the continuation ID for execution failures without logging message contents or credentials.
+- Added a unit test asserting malformed payload archival.
+- No tests were executed and no PGMQ extension, queue, database, Railway service, or deployment was changed.
