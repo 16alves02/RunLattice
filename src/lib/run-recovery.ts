@@ -70,6 +70,14 @@ export async function recoverStaleWorkflowRuns(
       },
     });
 
+    await transaction.workflowRunContinuation.updateMany({
+      where: { runId: { in: recoveredIds }, status: "CLAIMED" },
+      data: {
+        status: "FAILED",
+        lastError: "The worker lease expired before this continuation completed.",
+      },
+    });
+
     return recovered.count;
   });
 }
