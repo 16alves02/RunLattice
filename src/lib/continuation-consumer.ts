@@ -32,6 +32,15 @@ function readContinuationId(message: Prisma.JsonValue): string | null {
     : null;
 }
 
+async function archiveMessage(database: ContinuationQueueDatabase, messageId: bigint) {
+  const result = await database.$queryRaw<Array<{ archived: boolean }>>`
+    SELECT pgmq.archive('workflow_continuations', ${messageId}) AS archived
+  `;
+  if (result[0]?.archived !== true) {
+    throw new Error("PGMQ did not archive the malformed workflow continuation message.");
+  }
+}
+
 async function acknowledgeMessage(database: ContinuationQueueDatabase, messageId: bigint) {
   const result = await database.$queryRaw<Array<{ deleted: boolean }>>`
     SELECT pgmq.delete('workflow_continuations', ${messageId}) AS deleted
@@ -76,7 +85,8 @@ export async function consumeWorkflowContinuationBatch(
   for (const message of messages) {
     const continuationId = readContinuationId(message.message);
     if (!continuationId) {
-      await acknowledgeMessage(database, message.msg_id);
+      // Preserve malformed payloads for inspection instead of permanently deleting them.
+      await archiveMessage(database, message.msg_id);
       acknowledged += 1;
       continue;
     }
@@ -85,8 +95,12 @@ export async function consumeWorkflowContinuationBatch(
     try {
       result = await dependencies.execute(continuationId);
     } catch (error) {
-      // Leave the message unacknowledged. PGMQ will make it visible again.
-      console.error("[worker] Continuation execution failed before a durable result:", error instanceof Error ? error.message : "Unknown error");
+      // Leave the message unacknowledged. Stale-run recovery and the database
+      // claim fence determine whether it can be safely processed again.
+      console.error("[worker] Continuation execution failed before a durable result:", {
+        continuationId,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
       continue;
     }
 
