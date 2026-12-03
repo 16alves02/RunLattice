@@ -611,3 +611,12 @@ Remaining limitations and validation:
 - The concurrent request assertion allows either a conflict response while the reservation is in progress or a successful reuse after the first Stripe session has been persisted. In both cases, only one Checkout Session creation is permitted.
 - The timeout-retry test deliberately ages the persisted reservation before retrying. The retry must reuse the same request ID and Stripe idempotency key; a genuinely expired Checkout Session rotates to a new request ID and therefore a new key.
 - These tests are source additions only. They have not been executed because no local checkout/database test environment is available in this session. They require the integration PostgreSQL schema to include the latest additive migrations. No Stripe account was contacted, no real Stripe object was created, and no production configuration, database, Railway service, deployment, Actions workflow, or `main` branch was changed.
+
+
+### Thirty-second-pass review: subscription webhook integration coverage (2026-12-03)
+
+- Reviewed the subscription webhook integration tests against the current handler. Subscription lifecycle events are not synchronized directly from the signed event snapshot; the handler retrieves the current subscription resource from Stripe and synchronizes that snapshot.
+- The integration suite previously did not mock this retrieval, so tests could attempt a network request using a deliberately fake Stripe test key. Added a per-test mock of `subscriptions.retrieve` that returns the current resource represented by the signed fixture, while leaving Stripe's webhook signature verification intact.
+- Added lifecycle assertions for a finalized cancellation (paid entitlement resolves to Free) and a `past_due` subscription whose paid period has not expired (the existing plan remains entitled during the grace period).
+- Corrected the monthly-to-annual update fixture to retain the same Stripe customer ID for the workspace. A workspace is intentionally bound to one Stripe customer; changing the customer ID in that test would correctly trigger the immutable association guard rather than test interval updates.
+- The added tests remain unexecuted. They require a PostgreSQL integration database with the current Prisma migrations. No real Stripe API call, customer, subscription, database migration, Railway change, deployment, Actions workflow, or `main` branch modification was made.
