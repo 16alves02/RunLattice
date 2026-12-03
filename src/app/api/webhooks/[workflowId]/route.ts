@@ -5,6 +5,7 @@ import { decryptSecret } from "@/lib/secrets";
 import { verifyWebhookSignature } from "@/lib/webhook-signature";
 import { workflowRunInputSchema } from "@/lib/validation";
 import { createQuotaBoundWorkflowRun } from "@/lib/run-quota";
+import { createInitialWorkflowExecutionState } from "@/lib/initial-continuation";
 import { readBoundedRequestBody } from "@/lib/read-bounded-body";
 
 export const runtime = "nodejs";
@@ -35,7 +36,7 @@ export async function POST(request: Request, context: RouteContext) {
   try {
     const workflow = await prisma.workflow.findFirst({
       where: { id: workflowId, status: "ACTIVE", triggerType: "WEBHOOK" },
-      select: { id: true, organizationId: true, webhookSecretCiphertext: true },
+      select: { id: true, organizationId: true, webhookSecretCiphertext: true, definition: true },
     });
     if (!workflow?.organizationId || !workflow.webhookSecretCiphertext) {
       return NextResponse.json({ error: "Webhook endpoint is unavailable." }, { status: 404 });
@@ -71,6 +72,7 @@ export async function POST(request: Request, context: RouteContext) {
           data: {
             workflowId: workflow.id,
             input: parsed.data as Prisma.InputJsonValue,
+            ...createInitialWorkflowExecutionState(workflow.definition, parsed.data as Prisma.InputJsonValue),
             outboxEvent: { create: {} },
           },
           select: { id: true, status: true, createdAt: true },
