@@ -79,7 +79,6 @@ describe("persistRunStepCheckpoint", () => {
     expect(runUpdate).not.toHaveBeenCalled();
     expect(transaction.workflowRunContinuation.create).not.toHaveBeenCalled();
   });
-});
 
   it("does not create a continuation when the completed node is terminal", async () => {
     const continuationCreate = vi.fn();
@@ -276,3 +275,5 @@ describe("persistRunStepCheckpoint", () => {
       data: { status: "COMPLETED", completedAt: finishedAt },
     });
   });
+
+});
