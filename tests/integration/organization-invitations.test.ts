@@ -100,6 +100,17 @@ describe("Better Auth organization invitation lifecycle", () => {
       orderBy: { createdAt: "desc" },
     });
 
+    const recipientWorkspaceResponse = await post("/organization/create", recipient.cookie, {
+      name: "Recipient Existing Workspace",
+      slug: `recipient-existing-${suffix}`,
+    });
+    expect(recipientWorkspaceResponse.status).toBe(200);
+    const recipientWorkspace = await recipientWorkspaceResponse.json() as { id: string };
+    const selectedWorkspace = await post("/organization/set-active", recipient.cookie, {
+      organizationId: recipientWorkspace.id,
+    });
+    expect(selectedWorkspace.status).toBe(200);
+
     const wrongIdentity = await post("/organization/accept-invitation", outsider.cookie, {
       invitationId: invitation.id,
     });
@@ -114,6 +125,9 @@ describe("Better Auth organization invitation lifecycle", () => {
     expect(accepted.status).toBe(200);
     expect(await prisma.member.findUnique({
       where: { organizationId_userId: { organizationId: organization.id, userId: recipient.id } },
+    })).not.toBeNull();
+    expect(await prisma.member.findUnique({
+      where: { organizationId_userId: { organizationId: recipientWorkspace.id, userId: recipient.id } },
     })).not.toBeNull();
 
     const reused = await post("/organization/accept-invitation", recipient.cookie, {
