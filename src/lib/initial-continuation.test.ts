@@ -22,6 +22,11 @@ describe("createInitialWorkflowExecutionState", () => {
     expect(createInitialWorkflowExecutionState(definition, {})).toEqual({});
   });
 
+  it("does not create continuation rows while the legacy BullMQ provider is active", () => {
+    vi.stubEnv("RUNLATTICE_EXECUTION_PROVIDER", "bullmq");
+    expect(createInitialWorkflowExecutionState(definition, {})).toEqual({});
+  });
+
   it("persists the trigger cursor, input context and first continuation", () => {
     const input = { customerId: "customer-1", source: "manual" };
     const state = createInitialWorkflowExecutionState(definition, input);
