@@ -74,6 +74,7 @@ export async function recoverStaleWorkflowRuns(
       where: { runId: { in: recoveredIds }, status: "CLAIMED" },
       data: {
         status: "FAILED",
+        completedAt: now,
         lastError: "The worker lease expired before this continuation completed.",
       },
     });
