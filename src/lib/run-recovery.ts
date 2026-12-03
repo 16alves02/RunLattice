@@ -23,8 +23,8 @@ export async function recoverStaleWorkflowRuns(
       SELECT "id"
       FROM "WorkflowRun"
       WHERE "status" = 'RUNNING'
-        AND "heartbeatAt" < ${staleBefore}
-      ORDER BY "heartbeatAt" ASC
+        AND COALESCE("heartbeatAt", "startedAt", "createdAt") < ${staleBefore}
+      ORDER BY COALESCE("heartbeatAt", "startedAt", "createdAt") ASC
       FOR UPDATE SKIP LOCKED
     `;
     if (candidates.length === 0) return 0;
@@ -34,7 +34,16 @@ export async function recoverStaleWorkflowRuns(
       where: {
         id: { in: runIds },
         status: "RUNNING",
-        heartbeatAt: { lt: staleBefore },
+        OR: [
+          { heartbeatAt: { lt: staleBefore } },
+          {
+            heartbeatAt: null,
+            OR: [
+              { startedAt: { lt: staleBefore } },
+              { startedAt: null, createdAt: { lt: staleBefore } },
+            ],
+          },
+        ],
       },
       data: {
         status: "FAILED",
