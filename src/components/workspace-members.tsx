@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 
 type MemberRow = {
@@ -28,7 +28,7 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     const [memberResult, invitationResult] = await Promise.all([
       authClient.organization.listMembers({ query: { organizationId, limit: 100 } }),
       authClient.organization.listInvitations({ query: { organizationId } }),
@@ -37,7 +37,7 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
     if (invitationResult.error) throw new Error(invitationResult.error.message || "Could not load pending invitations.");
     setMembers((memberResult.data?.members ?? []) as MemberRow[]);
     setInvitations((invitationResult.data ?? []) as InvitationRow[]);
-  }
+  }, [refresh]);
 
   useEffect(() => {
     let active = true;
