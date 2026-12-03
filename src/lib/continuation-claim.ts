@@ -72,8 +72,7 @@ export async function claimWorkflowContinuation(
       FOR UPDATE OF r
     `;
     const run = runs[0];
-    if (!run || run.organizationId !== organizationId || run.workflowStatus !== "ACTIVE"
-      || run.runStatus !== "QUEUED" || !run.currentNodeId) {
+    if (!run || run.organizationId !== organizationId) {
       return { claimed: false as const, reason: "not_ready" as const };
     }
 
@@ -88,8 +87,78 @@ export async function claimWorkflowContinuation(
       FOR UPDATE
     `;
     const continuation = continuations[0];
-    if (!continuation || continuation.status !== "DISPATCHED"
-      || continuation.nodeId !== run.currentNodeId) {
+    if (!continuation || continuation.status !== "DISPATCHED") {
+      return { claimed: false as const, reason: "not_ready" as const };
+    }
+
+    if (run.runStatus !== "QUEUED") {
+      return { claimed: false as const, reason: "not_ready" as const };
+    }
+
+    if (run.workflowStatus !== "ACTIVE") {
+      await transaction.$executeRaw`
+        UPDATE "WorkflowRun"
+        SET "status" = 'CANCELLED',
+            "finishedAt" = ${now},
+            "heartbeatAt" = NULL,
+            "leaseToken" = NULL,
+            "error" = 'Workflow became inactive before this continuation was claimed.'
+        WHERE "id" = ${reference.runId} AND "status" = 'QUEUED'
+      `;
+      await transaction.$executeRaw`
+        UPDATE "WorkflowRunContinuation"
+        SET "status" = 'FAILED',
+            "lastError" = 'Workflow became inactive before this continuation was claimed.'
+        WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
+      `;
+      return { claimed: false as const, reason: "not_ready" as const };
+    }
+
+    if (!run.currentNodeId) {
+      await transaction.$executeRaw`
+        UPDATE "WorkflowRun"
+        SET "status" = 'FAILED',
+            "finishedAt" = ${now},
+            "heartbeatAt" = NULL,
+            "leaseToken" = NULL,
+            "error" = 'Queued workflow run has no persisted execution cursor.'
+        WHERE "id" = ${reference.runId} AND "status" = 'QUEUED'
+      `;
+      await transaction.$executeRaw`
+        UPDATE "WorkflowRunContinuation"
+        SET "status" = 'FAILED',
+            "lastError" = 'Queued workflow run has no persisted execution cursor.'
+        WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
+      `;
+      return { claimed: false as const, reason: "not_ready" as const };
+    }
+
+    if (continuation.nodeId !== run.currentNodeId) {
+      await transaction.$executeRaw`
+        UPDATE "WorkflowRunContinuation"
+        SET "status" = 'FAILED',
+            "lastError" = 'Continuation cursor no longer matches the workflow run.'
+        WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
+      `;
+      const matching = await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT "id"
+        FROM "WorkflowRunContinuation"
+        WHERE "runId" = ${reference.runId}
+          AND "nodeId" = ${run.currentNodeId}
+          AND "status" IN ('PENDING', 'DISPATCHED')
+        LIMIT 1
+      `;
+      if (matching.length === 0) {
+        await transaction.$executeRaw`
+          UPDATE "WorkflowRun"
+          SET "status" = 'FAILED',
+              "finishedAt" = ${now},
+              "heartbeatAt" = NULL,
+              "leaseToken" = NULL,
+              "error" = 'Queued workflow run has no continuation for its persisted cursor.'
+          WHERE "id" = ${reference.runId} AND "status" = 'QUEUED'
+        `;
+      }
       return { claimed: false as const, reason: "not_ready" as const };
     }
 
