@@ -177,6 +177,103 @@ describe("stale workflow run recovery", () => {
     expect(queryRaw.mock.calls[0][0].join("")).toContain("FOR UPDATE SKIP LOCKED");
   });
 
+  it("releases the current pre-step claim when prior steps are already completed", async () => {
+    const now = new Date("2026-12-03T14:00:00.000Z");
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "run-with-history" }]);
+    const runUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const runFindMany = vi.fn().mockResolvedValue([{
+      id: "run-with-history",
+      leaseToken: "lease-current",
+      currentNodeId: "node-current",
+    }]);
+    const continuationFindMany = vi.fn().mockResolvedValue([{
+      id: "continuation-current",
+      runId: "run-with-history",
+      nodeId: "node-current",
+      claimToken: "lease-current",
+    }]);
+    // The historical SUCCEEDED action step is intentionally not returned by
+    // the RUNNING-only query; it must not block safe pre-step recovery.
+    const stepFindMany = vi.fn().mockResolvedValue([]);
+    const continuationUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const stepUpdateMany = vi.fn();
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
+      workflowRunStep: { updateMany: stepUpdateMany, findMany: stepFindMany },
+      workflowRunContinuation: { updateMany: continuationUpdateMany, findMany: continuationFindMany },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+
+    await expect(recoverStaleWorkflowRuns(database as never, now)).resolves.toBe(1);
+
+    expect(stepFindMany).toHaveBeenCalledWith({
+      where: { runId: { in: ["run-with-history"] }, status: "RUNNING" },
+      select: { runId: true },
+    });
+    expect(runUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ status: "RUNNING", leaseToken: "lease-current" }),
+      data: expect.objectContaining({ status: "QUEUED" }),
+    }));
+    expect(stepUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("marks only the interrupted current action as outcome unknown when prior action steps succeeded", async () => {
+    const now = new Date("2026-12-03T14:15:00.000Z");
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "run-mid-action" }]);
+    const runUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const runFindMany = vi.fn()
+      .mockResolvedValueOnce([{
+        id: "run-mid-action",
+        leaseToken: "lease-mid-action",
+        currentNodeId: "node-current-action",
+      }])
+      .mockResolvedValueOnce([{ id: "run-mid-action" }]);
+    const continuationFindMany = vi.fn().mockResolvedValue([{
+      id: "continuation-mid-action",
+      runId: "run-mid-action",
+      nodeId: "node-current-action",
+      claimToken: "lease-mid-action",
+    }]);
+    // The query returns only the current RUNNING step. Earlier SUCCEEDED
+    // action steps are not candidates for recovery or outcome classification.
+    const stepFindMany = vi.fn().mockResolvedValue([{ runId: "run-mid-action" }]);
+    const stepUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const continuationUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
+      workflowRunStep: { updateMany: stepUpdateMany, findMany: stepFindMany },
+      workflowRunContinuation: { updateMany: continuationUpdateMany, findMany: continuationFindMany },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+
+    await expect(recoverStaleWorkflowRuns(database as never, now)).resolves.toBe(1);
+
+    expect(runUpdateMany).toHaveBeenCalledTimes(1);
+    expect(runUpdateMany.mock.calls[0][0].data).toMatchObject({ status: "FAILED" });
+    expect(stepUpdateMany).toHaveBeenNthCalledWith(1, {
+      where: { runId: { in: ["run-mid-action"] }, status: "RUNNING", kind: "action" },
+      data: {
+        status: "OUTCOME_UNKNOWN",
+        finishedAt: now,
+        error: "The worker stopped during an external action; delivery may have occurred.",
+      },
+    });
+    expect(stepUpdateMany).toHaveBeenNthCalledWith(2, {
+      where: { runId: { in: ["run-mid-action"] }, status: "RUNNING", kind: { not: "action" } },
+      data: {
+        status: "FAILED",
+        finishedAt: now,
+        error: "The worker stopped before this step completed.",
+      },
+    });
+    expect(continuationUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { runId: { in: ["run-mid-action"] }, status: "CLAIMED" },
+      data: expect.objectContaining({ status: "FAILED", claimToken: null }),
+    }));
+  });
+
   it("does not update anything when no stale run is found", async () => {
     const queryRaw = vi.fn().mockResolvedValue([]);
     const runUpdateMany = vi.fn();
@@ -195,7 +292,9 @@ describe("stale workflow run recovery", () => {
     await expect(recoverStaleWorkflowRuns(database as never)).resolves.toBe(0);
 
     expect(runUpdateMany).not.toHaveBeenCalled();
-    expect(runFindMany).toHaveBeenCalledOnce();
+    expect(runFindMany).not.toHaveBeenCalled();
+    expect(stepFindMany).not.toHaveBeenCalled();
+    expect(continuationFindMany).not.toHaveBeenCalled();
     expect(stepUpdateMany).not.toHaveBeenCalled();
   });
 
@@ -216,7 +315,10 @@ describe("stale workflow run recovery", () => {
 
     await expect(recoverStaleWorkflowRuns(database as never)).resolves.toBe(0);
 
-    expect(runFindMany).not.toHaveBeenCalled();
+    // Recovery inspects run/continuation/step state before the conditional transition.
+    expect(runFindMany).toHaveBeenCalledOnce();
+    expect(stepFindMany).toHaveBeenCalledOnce();
+    expect(continuationFindMany).toHaveBeenCalledOnce();
     expect(stepUpdateMany).not.toHaveBeenCalled();
   });
 });
