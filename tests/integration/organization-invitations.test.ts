@@ -157,4 +157,58 @@ describe("Better Auth organization invitation lifecycle", () => {
       where: { organizationId_userId: { organizationId: organization.id, userId: recipient.id } },
     })).toBeNull();
   });
+  it("reserves only the remaining member seats for pending invitations", async () => {
+    const suffix = randomUUID();
+    const owner = await createIdentity(`capacity-owner-${suffix}@example.test`);
+    userIds.push(owner.id);
+    const created = await post("/organization/create", owner.cookie, {
+      name: "Capacity Test Workspace",
+      slug: `capacity-test-${suffix}`,
+    });
+    expect(created.status).toBe(200);
+    const organization = await created.json() as { id: string };
+    await enableTeamPlan(organization.id);
+
+    for (let index = 0; index < 4; index += 1) {
+      const invited = await post("/organization/invite-member", owner.cookie, {
+        email: `seat-${index}-${suffix}@example.test`,
+        role: "member",
+        organizationId: organization.id,
+      });
+      expect(invited.status).toBe(200);
+    }
+
+    const overCapacity = await post("/organization/invite-member", owner.cookie, {
+      email: `seat-overflow-${suffix}@example.test`,
+      role: "member",
+      organizationId: organization.id,
+    });
+    expect(overCapacity.status).not.toBe(200);
+    expect(await prisma.invitation.count({
+      where: { organizationId: organization.id, status: "pending" },
+    })).toBe(4);
+  });
+
+  it("does not allow a Free workspace to reserve a second member seat", async () => {
+    const suffix = randomUUID();
+    const owner = await createIdentity(`free-owner-${suffix}@example.test`);
+    userIds.push(owner.id);
+    const created = await post("/organization/create", owner.cookie, {
+      name: "Free Capacity Workspace",
+      slug: `free-capacity-${suffix}`,
+    });
+    expect(created.status).toBe(200);
+    const organization = await created.json() as { id: string };
+
+    const invited = await post("/organization/invite-member", owner.cookie, {
+      email: `free-invitee-${suffix}@example.test`,
+      role: "member",
+      organizationId: organization.id,
+    });
+    expect(invited.status).not.toBe(200);
+    expect(await prisma.invitation.count({
+      where: { organizationId: organization.id, status: "pending" },
+    })).toBe(0);
+  });
+
 });
