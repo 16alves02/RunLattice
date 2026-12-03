@@ -356,3 +356,12 @@ These are source changes only. They have not been typechecked or tested against 
 - Found that the continuation executor's pre-step failure path ignored the affected-row counts when transitioning the run and claimed continuation to FAILED. It could therefore return a failed result without proving that the terminal state had been persisted.
 - The executor now checks both updates and throws if either transition affects anything other than one row. The consumer consequently leaves the queue message unacknowledged on this persistence failure. Added a focused regression test for the run-update failure case.
 - The review remains source-level. Real concurrent PostgreSQL/PGMQ tests, migration replay, typecheck, lint and the test suite have not been run.
+
+
+### Twelfth-pass review: verify terminal claim cleanup (2026-12-03)
+
+- Continued the continuation lifecycle review across dispatch, claim, execution, checkpoint, acknowledgement and stale recovery.
+- Found that claim-time terminal cleanup paths (inactive workflow, missing execution cursor, obsolete continuation, and stranded queued run) did not verify affected-row counts. A message could be treated as skipped even if the corresponding run/continuation transition had not been persisted.
+- Added affected-row checks to these terminal transitions. Any mismatch now throws inside the claim transaction, rolling back partial cleanup; the consumer therefore does not acknowledge the message as a completed result.
+- Added a regression test for an inactive-workflow cleanup where the run update affects zero rows.
+- Remaining lifecycle validation requires real PostgreSQL concurrency tests and PGMQ integration tests. Unit tests, Prisma migration replay, typecheck and lint have not been executed in this environment.
