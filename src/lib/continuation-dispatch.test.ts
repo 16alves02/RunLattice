@@ -15,12 +15,12 @@ function createDatabase(pendingRows: unknown[], sendResults: unknown[] = [], upd
   const database = {
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
   };
-  return { database, queryRaw, executeRaw };
+  return { database, queryRaw, executeRaw, transaction };
 }
 
 describe("dispatchPendingWorkflowContinuations", () => {
   it("publishes each message and marks it dispatched in one transaction", async () => {
-    const { database, queryRaw, executeRaw } = createDatabase([
+    const { database, queryRaw, executeRaw, transaction } = createDatabase([
       { id: "continuation-1", runId: "run-1", nodeId: "node-2" },
       { id: "continuation-2", runId: "run-2", nodeId: "node-4" },
     ], [[{ send: 101 }], [{ send: 102 }]], [1, 1]);
@@ -32,7 +32,7 @@ describe("dispatchPendingWorkflowContinuations", () => {
     expect(database.$transaction).toHaveBeenCalledOnce();
     expect(queryRaw).toHaveBeenCalledTimes(3);
     expect(executeRaw).toHaveBeenCalledTimes(2);
-    expect((database as never as { $transaction: ReturnType<typeof vi.fn> }).$transaction).toHaveBeenCalledOnce();
+    expect(transaction.workflowRunOutbox.updateMany).toHaveBeenCalledTimes(2);
   });
 
   it("does not publish when there are no pending continuations", async () => {
