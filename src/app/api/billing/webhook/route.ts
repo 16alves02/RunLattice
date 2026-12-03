@@ -80,7 +80,7 @@ async function handleEvent(event: Stripe.Event): Promise<{
       const stripeCustomerId = customerId(invoice.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
       if (subscriptionId) {
         const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
-        await syncStripeSubscription(subscription);
+        await syncStripeSubscription(subscription, undefined, new Date(event.created * 1000));
       }
       return {
         organizationId: await organizationForCustomer(stripeCustomerId),
@@ -155,9 +155,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid webhook signature." }, { status: 400 });
   }
 
+  let claimToken: string | null = null;
   try {
     const now = new Date();
-    const claimToken = randomUUID();
+    claimToken = randomUUID();
     await prisma.stripeEvent.upsert({
       where: { id: event.id },
       create: {
@@ -202,12 +203,14 @@ export async function POST(request: Request) {
     if (completed.count !== 1) throw new Error("Stripe event processing lease was lost before acknowledgement.");
     return NextResponse.json({ received: true });
   } catch (error) {
-    await prisma.stripeEvent.updateMany({
-      where: { id: event.id, processingToken: { not: null }, processedAt: null },
-      data: { processingToken: null, processingUntil: null },
-    }).catch((releaseError) => {
-      console.error("[billing] Could not release Stripe event claim:", releaseError instanceof Error ? releaseError.message : "Unknown error");
-    });
+    if (claimToken) {
+      await prisma.stripeEvent.updateMany({
+        where: { id: event.id, processingToken: claimToken, processedAt: null },
+        data: { processingToken: null, processingUntil: null },
+      }).catch((releaseError) => {
+        console.error("[billing] Could not release Stripe event claim:", releaseError instanceof Error ? releaseError.message : "Unknown error");
+      });
+    }
     console.error("[billing] Stripe event processing failed:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "Webhook processing failed. Stripe may retry this event." }, { status: 500 });
   }
