@@ -18,8 +18,8 @@ type TestIdentity = { id: string; email: string; cookie: string };
 
 let testIpCounter = 1;
 function nextTestIp() {
-  const value = testIpCounter++;
-  return `198.51.100.${value}`;
+  const value = (parseInt(randomUUID().slice(0, 8), 16) + testIpCounter++) >>> 0;
+  return `198.18.${(value >>> 8) & 255}.${value & 255}`;
 }
 
 async function createIdentity(email: string): Promise<TestIdentity> {
