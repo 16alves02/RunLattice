@@ -130,6 +130,35 @@ describe("claimWorkflowContinuation", () => {
     expect(executeRaw.mock.calls[1][0]).toContain('"claimToken" = NULL');
   });
 
+
+  it("fails and finalizes a dispatched continuation when the queued run has no cursor", async () => {
+    const { database, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: null,
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "ACTIVE",
+      }],
+      [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
+    ], [1, 1]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+      concurrencyLimit: 3,
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "not_ready" });
+
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
+    expect(executeRaw.mock.calls[1][0]).toContain('"completedAt"');
+    expect(executeRaw.mock.calls[1][0]).toContain('"claimToken" = NULL');
+  });
+
   it("fails an obsolete continuation but preserves a queued run with a valid cursor continuation", async () => {
     const { database, queryRaw, executeRaw } = createDatabase([
       [{ runId: "run-1", organizationId: "org-1" }],
