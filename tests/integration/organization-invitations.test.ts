@@ -16,10 +16,16 @@ import { prisma } from "../../src/lib/prisma";
 
 type TestIdentity = { id: string; email: string; cookie: string };
 
+let testIpCounter = 1;
+function nextTestIp() {
+  const value = testIpCounter++;
+  return `198.51.100.${value}`;
+}
+
 async function createIdentity(email: string): Promise<TestIdentity> {
   const signup = await auth.handler(new Request("http://localhost:3000/api/auth/sign-up/email", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-real-ip": nextTestIp() },
     body: JSON.stringify({ name: "Workspace Test", email, password: "RunLattice-Test-Password-2026!" }),
   }));
   expect(signup.status).toBe(200);
@@ -30,7 +36,7 @@ async function createIdentity(email: string): Promise<TestIdentity> {
 
   const signin = await auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-real-ip": nextTestIp() },
     body: JSON.stringify({ email, password: "RunLattice-Test-Password-2026!" }),
   }));
   expect(signin.status).toBe(200);
