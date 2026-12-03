@@ -97,6 +97,7 @@ export async function executeWorkflowContinuation(
     : null;
   const previousSteps = priorOutput && Array.isArray(priorOutput.steps) ? priorOutput.steps : [];
 
+  let activeStep: { nodeId: string; title: string; startedAt: Date } | null = null;
   const failClaimedStep = async (
     stepId: string,
     message: string,
@@ -106,7 +107,17 @@ export async function executeWorkflowContinuation(
     const status = outcomeUnknown ? "OUTCOME_UNKNOWN" : "FAILED";
     const output = {
       executionMode: "LIVE",
-      steps: previousSteps,
+      steps: [
+        ...previousSteps,
+        ...(activeStep ? [{
+          nodeId: activeStep.nodeId,
+          title: activeStep.title,
+          status,
+          startedAt: activeStep.startedAt.toISOString(),
+          finishedAt: finishedAt.toISOString(),
+          error: message,
+        }] : []),
+      ],
       message: "Workflow execution stopped after a failed step.",
     } as Prisma.InputJsonValue;
 
@@ -185,6 +196,7 @@ export async function executeWorkflowContinuation(
     });
     if (!ledgerStep) throw new Error("The execution lease was lost before the step record could be created.");
     stepId = ledgerStep.id;
+    activeStep = { nodeId: node.id, title: node.title, startedAt: ledgerStep.startedAt };
 
     let result: unknown;
     if (node.kind === "trigger") {
