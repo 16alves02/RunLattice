@@ -918,42 +918,54 @@ async function consumePgmqContinuations() {
 }
 
 let pgmqPollRunning = false;
+let pgmqPollTask: Promise<void> | null = null;
+let pgmqStartupTask: Promise<void> | null = null;
+let workerShuttingDown = false;
 async function pollPgmqContinuations() {
-  if (!pgmqReady || pgmqPollRunning) return;
+  if (!pgmqReady || pgmqPollRunning || workerShuttingDown) return;
   pgmqPollRunning = true;
-  try {
-    const unseeded = await prisma.$queryRaw<Array<{ count: number }>>`
-      SELECT COUNT(*)::int AS "count"
-      FROM "WorkflowRun" r
-      WHERE r."status" = 'QUEUED'
-        AND (
-          r."currentNodeId" IS NULL
-          OR NOT EXISTS (
-            SELECT 1
-            FROM "WorkflowRunContinuation" c
-            WHERE c."runId" = r."id"
-              AND c."nodeId" = r."currentNodeId"
-              AND c."status" IN ('PENDING', 'DISPATCHED')
+  const task = (async () => {
+    try {
+      const unseeded = await prisma.$queryRaw<Array<{ count: number }>>`
+        SELECT COUNT(*)::int AS "count"
+        FROM "WorkflowRun" r
+        WHERE r."status" = 'QUEUED'
+          AND (
+            r."currentNodeId" IS NULL
+            OR NOT EXISTS (
+              SELECT 1
+              FROM "WorkflowRunContinuation" c
+              WHERE c."runId" = r."id"
+                AND c."nodeId" = r."currentNodeId"
+                AND c."status" IN ('PENDING', 'DISPATCHED')
+            )
           )
-        )
-    `;
-    if ((unseeded[0]?.count ?? 0) > 0) {
-      throw new Error("A queued run has no matching continuation. Confirm the Web and Worker provider flags and reconcile the run before continuing.");
+      `;
+      if ((unseeded[0]?.count ?? 0) > 0) {
+        throw new Error("A queued run has no matching continuation. Confirm the Web and Worker provider flags and reconcile the run before continuing.");
+      }
+      await dispatchPgmqContinuations();
+      await consumePgmqContinuations();
+    } catch (error) {
+      console.error("[worker] PGMQ poll safety check failed:", error instanceof Error ? error.message : "Unknown error");
+    } finally {
+      pgmqPollRunning = false;
     }
-    await dispatchPgmqContinuations();
-    await consumePgmqContinuations();
-  } catch (error) {
-    console.error("[worker] PGMQ poll safety check failed:", error instanceof Error ? error.message : "Unknown error");
+  })();
+  pgmqPollTask = task;
+  try {
+    await task;
   } finally {
-    pgmqPollRunning = false;
+    if (pgmqPollTask === task) pgmqPollTask = null;
   }
 }
 
 if (pgmqExecutionEnabled) {
-  void assertPgmqExecutionReady().catch((error: unknown) => {
+  pgmqStartupTask = assertPgmqExecutionReady().catch((error: unknown) => {
     console.error("[worker] PGMQ startup safety check failed:", error instanceof Error ? error.message : "Unknown error");
     process.exit(1);
   });
+  void pgmqStartupTask;
 }
 const pgmqTimer = setInterval(() => void pollPgmqContinuations(), 2_000);
 pgmqTimer.unref();
@@ -977,11 +989,14 @@ void recoverStaleRuns().catch((error: unknown) => {
 
 async function shutdown(signal: string) {
   console.info(`[worker] ${signal} received; closing gracefully`);
+  workerShuttingDown = true;
   clearInterval(recoveryTimer);
   clearInterval(workerHeartbeatTimer);
   clearInterval(outboxTimer);
   clearInterval(pgmqTimer);
   clearInterval(scheduleSyncTimer);
+  const pgmqTasks = [pgmqStartupTask, pgmqPollTask].filter((task): task is Promise<void> => task !== null);
+  await Promise.allSettled(pgmqTasks);
   await scheduleWorker.close();
   await getScheduleQueue().close();
   if (worker) await worker.close();
