@@ -69,7 +69,7 @@ export async function claimWorkflowContinuation(
       FROM "WorkflowRun" r
       INNER JOIN "Workflow" w ON w."id" = r."workflowId"
       WHERE r."id" = ${reference.runId}
-      FOR UPDATE OF r
+      FOR UPDATE OF r, w
     `;
     const run = runs[0];
     if (!run || run.organizationId !== organizationId) {
