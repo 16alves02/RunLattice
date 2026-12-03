@@ -196,8 +196,6 @@ describe("executeWorkflowContinuation", () => {
     expect(database.$transaction).toHaveBeenCalledOnce();
     expect(executeAction).toHaveBeenCalledOnce();
   });
-});
-
 
   it("marks a successful external action outcome unknown if its checkpoint cannot commit", async () => {
     const { database, run } = createDatabase();
@@ -222,3 +220,5 @@ describe("executeWorkflowContinuation", () => {
     expect(executeAction).toHaveBeenCalledOnce();
     expect(database.$transaction).toHaveBeenCalledOnce();
   });
+
+});
