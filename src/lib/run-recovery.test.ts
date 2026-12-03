@@ -29,7 +29,20 @@ describe("stale workflow run recovery", () => {
     expect(queryRaw).toHaveBeenCalledOnce();
     expect(queryRaw.mock.calls[0][0].join("")).toContain("FOR UPDATE SKIP LOCKED");
     expect(runUpdateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["run-1", "run-2"] }, status: "RUNNING", heartbeatAt: { lt: staleBefore } },
+      where: {
+        id: { in: ["run-1", "run-2"] },
+        status: "RUNNING",
+        OR: [
+          { heartbeatAt: { lt: staleBefore } },
+          {
+            heartbeatAt: null,
+            OR: [
+              { startedAt: { lt: staleBefore } },
+              { startedAt: null, createdAt: { lt: staleBefore } },
+            ],
+          },
+        ],
+      },
       data: {
         status: "FAILED",
         error: STALE_RUN_ERROR,
@@ -67,6 +80,38 @@ describe("stale workflow run recovery", () => {
         lastError: "The worker lease expired before this continuation completed.",
       },
     });
+  });
+
+
+  it("uses startedAt or createdAt when a legacy running run has no heartbeat", async () => {
+    const now = new Date("2026-12-03T12:00:00.000Z");
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "legacy-run" }]);
+    const runUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const runFindMany = vi.fn().mockResolvedValue([{ id: "legacy-run" }]);
+    const stepUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const continuationUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
+      workflowRunStep: { updateMany: stepUpdateMany },
+      workflowRunContinuation: { updateMany: continuationUpdateMany },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+
+    await expect(recoverStaleWorkflowRuns(database as never, now)).resolves.toBe(1);
+
+    expect(queryRaw.mock.calls[0][0].join("")).toContain('COALESCE("heartbeatAt", "startedAt", "createdAt")');
+    expect(runUpdateMany.mock.calls[0][0].where.OR).toEqual([
+      { heartbeatAt: { lt: new Date(now.getTime() - STALE_RUN_HEARTBEAT_TIMEOUT_MS) } },
+      {
+        heartbeatAt: null,
+        OR: [
+          { startedAt: { lt: new Date(now.getTime() - STALE_RUN_HEARTBEAT_TIMEOUT_MS) } },
+          { startedAt: null, createdAt: { lt: new Date(now.getTime() - STALE_RUN_HEARTBEAT_TIMEOUT_MS) } },
+        ],
+      },
+    ]);
+    expect(continuationUpdateMany).toHaveBeenCalledOnce();
   });
 
   it("does not update anything when no stale run is found", async () => {
