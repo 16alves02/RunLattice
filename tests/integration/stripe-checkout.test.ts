@@ -87,7 +87,8 @@ describe("Stripe checkout reservation and idempotency", () => {
     const responses = await Promise.all([POST(makeRequest()), POST(makeRequest())]);
     const statuses = responses.map((response) => response.status).sort();
 
-    expect(statuses.every((status) => status === 200 || status === 409)).toBe(true);\n    expect(statuses).toContain(200);
+    expect(statuses.every((status) => status === 200 || status === 409)).toBe(true);
+    expect(statuses).toContain(200);
     expect(mocks.stripe.checkout.sessions.create).toHaveBeenCalledOnce();
     expect(mocks.stripe.customers.create).toHaveBeenCalledWith(
       expect.objectContaining({ metadata: { organizationId } }),
@@ -119,6 +120,48 @@ describe("Stripe checkout reservation and idempotency", () => {
     const second = await POST(makeRequest("team"));
     expect(second.status).toBe(409);
     expect(mocks.stripe.checkout.sessions.create).toHaveBeenCalledOnce();
+  });
+
+  it("reuses the same Stripe idempotency key after a timed-out creation attempt", async () => {
+    mocks.stripe.checkout.sessions.create
+      .mockRejectedValueOnce(new Error("simulated Stripe timeout"))
+      .mockResolvedValueOnce({
+        id: "cs_test_retry",
+        url: "https://checkout.stripe.test/session/retry",
+        expires_at: Math.floor(Date.now() / 1000) + 1_800,
+      });
+
+    const failed = await POST(makeRequest("pro"));
+    expect(failed.status).toBe(503);
+    const reserved = await prisma.billingCustomer.findUniqueOrThrow({ where: { organizationId } });
+    expect(reserved.checkoutRequestId).toBeTruthy();
+    expect(reserved.checkoutSessionId).toBeNull();
+
+    await prisma.billingCustomer.update({
+      where: { organizationId },
+      data: { checkoutRequestedAt: new Date(Date.now() - 180_000) },
+    });
+
+    const retried = await POST(makeRequest("pro"));
+    expect(retried.status).toBe(200);
+    const firstKey = mocks.stripe.checkout.sessions.create.mock.calls[0]?.[1]?.idempotencyKey;
+    const retryKey = mocks.stripe.checkout.sessions.create.mock.calls[1]?.[1]?.idempotencyKey;
+    expect(retryKey).toBe(firstKey);
+  });
+
+  it("does not grant a second trial when the workspace has already used one", async () => {
+    await prisma.billingCustomer.create({
+      data: {
+        organizationId,
+        stripeCustomerId,
+        trialUsedAt: new Date(Date.now() - 86_400_000),
+      },
+    });
+
+    const response = await POST(makeRequest("pro"));
+    expect(response.status).toBe(200);
+    const payload = mocks.stripe.checkout.sessions.create.mock.calls[0]?.[0];
+    expect(payload?.subscription_data).not.toHaveProperty("trial_period_days");
   });
 
   it("rotates the idempotency request after an expired checkout session", async () => {
