@@ -289,3 +289,24 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 - Supabase's 2025 changelog documented a potential `delay` parameter behavior change between PGMQ 1.4.4 and 1.5.1. The target project currently has no PGMQ extension installed, so the exact version installed when the extension is enabled must be inspected before relying on delayed messages. Until then, do not build capacity retry around the `delay` argument.
 - The extension and queue have not been enabled or created in the live Supabase project. No database changes were made as part of this implementation pass.
 - The PGMQ dispatcher and its unit tests are source-only at this point. They have not been run against a PostgreSQL instance with PGMQ installed.
+
+
+### Sixth-pass implementation: one-node PGMQ execution path (2026-12-03)
+
+- Added `createInitialWorkflowExecutionState` and applied it to manual runs, signed webhook runs, and scheduled runs. New runs now persist the trigger node as `currentNodeId`, persist the original input plus an empty step-result map as `executionContext`, and create the first `PENDING` continuation in the same run-creation transaction.
+- Added `executeWorkflowContinuation`. It claims one continuation, loads the persisted workflow/run state, validates the saved graph, executes only the claimed node, evaluates condition nodes using the persisted context, and writes the result plus the next cursor atomically. Non-terminal nodes yield the run back to `QUEUED` and create the next continuation. Terminal nodes complete the run.
+- The executor refuses to start when the persisted context is missing or malformed. It does not silently restart from the trigger or reconstruct an empty context.
+- Added a PGMQ batch consumer using `pgmq.read` with a 120-second visibility timeout and explicit `pgmq.delete` acknowledgement. It acknowledges only terminal results or missing continuation IDs. Capacity deferrals and in-flight duplicate claims remain unacknowledged for later visibility/redelivery.
+- The worker now supports an opt-in `RUNLATTICE_EXECUTION_PROVIDER=pgmq` mode. In that mode it does not start the legacy BullMQ workflow-run worker or dispatch the legacy run outbox; it keeps the BullMQ schedule worker and Redis service because schedule processing still depends on them.
+- PGMQ mode performs a startup safety check: the queue must already exist, there must be no legacy RUNNING runs, and every QUEUED run must have a matching PENDING or DISPATCHED continuation. If any check fails, the worker exits instead of silently stranding runs.
+- When PGMQ dispatches a continuation, it also marks the corresponding legacy run outbox event delivered in the same PostgreSQL transaction, preventing a later BullMQ-mode restart from dispatching that run a second time.
+- The consumer currently polls one message at a time every two seconds. Workspace concurrency is still enforced by the transactional claim helper. The 120-second PGMQ visibility timeout is longer than the current 15-second integration action timeouts; if action limits change, revisit the timeout and heartbeat policy together.
+- If an external action succeeds but its checkpoint cannot be committed, the executor records the step as `OUTCOME_UNKNOWN` and fails the run rather than retrying the side effect.
+
+#### Not yet validated or activated
+
+- Unit tests were added for initial state seeding, one-node execution, terminal completion, capacity deferral, missing context refusal, unknown external outcomes, PGMQ acknowledgement, and redelivery behavior. They have not been executed.
+- TypeScript, ESLint, Prisma Client generation, Prisma migration validation, PostgreSQL integration tests, and build have not been run.
+- The live Supabase project has not had PGMQ enabled and no queue has been created. The new Prisma migrations have not been applied.
+- Do not set `RUNLATTICE_EXECUTION_PROVIDER=pgmq` yet. The code is feature-gated, but activation requires the migrations, PGMQ extension and queue, an explicit backfill/reconciliation of existing queued runs, and a tested cutover/rollback window.
+- Redis and BullMQ remain required for scheduled triggers in this phase. This is not yet the final all-in-one infrastructure migration.
