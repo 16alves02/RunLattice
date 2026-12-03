@@ -107,6 +107,34 @@ describe("persistRunStepCheckpoint", () => {
     expect(continuationCreate).not.toHaveBeenCalled();
   });
 
+  it("rolls back the step update when the run lease update affects no row", async () => {
+    const stepUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const runUpdate = vi.fn().mockResolvedValue({ count: 0 });
+    const transaction = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "run-1" }]),
+      workflowRunStep: { updateMany: stepUpdate },
+      workflowRun: { updateMany: runUpdate },
+      workflowRunContinuation: { create: vi.fn() },
+    };
+    const database = {
+      $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
+    };
+
+    await expect(persistRunStepCheckpoint(database as never, {
+      runId: "run-1",
+      leaseToken: "stale-lease",
+      stepId: "step-1",
+      nextNodeId: "node-2",
+      executionContext: { steps: {} },
+      stepResult: {},
+      output: {},
+    })).rejects.toThrow("Execution lease changed");
+
+    expect(stepUpdate).toHaveBeenCalledOnce();
+    expect(runUpdate).toHaveBeenCalledOnce();
+    expect(transaction.workflowRunContinuation.create).not.toHaveBeenCalled();
+  });
+
   it("does not advance the run when the step ledger row is no longer RUNNING", async () => {
     const runUpdate = vi.fn();
     const continuationCreate = vi.fn();
