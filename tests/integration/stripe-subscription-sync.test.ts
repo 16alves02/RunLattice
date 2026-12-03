@@ -268,12 +268,15 @@ describe("Stripe subscription synchronization", () => {
       organizationId,
       priceId: "price_test_pro_year",
       interval: "year",
+      status: "trialing",
     }));
     expect(conflicting.status).toBe(500);
 
     const stored = await prisma.billingSubscription.findUniqueOrThrow({ where: { organizationId } });
     expect(stored.stripeSubscriptionId).toBe(originalSubscriptionId);
     expect(stored.stripePriceId).toBe("price_test_pro_month");
+    const customer = await prisma.billingCustomer.findUniqueOrThrow({ where: { organizationId } });
+    expect(customer.trialUsedAt).toBeNull();
   });
 
   it("rejects a verified workspace that conflicts with subscription metadata", async () => {
