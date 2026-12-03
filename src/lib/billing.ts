@@ -98,6 +98,12 @@ export async function syncStripeSubscription(
     if (!customerForWorkspace) {
       await transaction.billingCustomer.create({ data: { organizationId, stripeCustomerId: customerId } });
     }
+    if (subscription.status === "trialing") {
+      await transaction.billingCustomer.updateMany({
+        where: { organizationId, trialUsedAt: null },
+        data: { trialUsedAt: new Date() },
+      });
+    }
     const current = await transaction.billingSubscription.findUnique({ where: { organizationId } });
     if (current?.stripeEventCreatedAt && current.stripeEventCreatedAt.getTime() > eventCreatedAt.getTime()) {
       return;
