@@ -192,4 +192,56 @@ describe("Google and Slack OAuth connection security", () => {
     expect(await prisma.integrationConnection.findUnique({ where: { id: first.id } })).toBeNull();
     expect(await prisma.integrationConnection.count({ where: { organizationId: other.organizationId, provider: "slack" } })).toBe(1);
   });
+  it("revokes the final Google account grant before deleting its local connection", async () => {
+    const account = "last-google@example.test";
+    const connection = await prisma.integrationConnection.create({
+      data: {
+        organizationId: workspace.organizationId, provider: "google", name: account,
+        credentialsCiphertext: encryptSecret(JSON.stringify({ refreshToken: "google-final-refresh" }), `${workspace.organizationId}:google`),
+      },
+    });
+    const fetchMock = vi.fn().mockResolvedValue(new Response("", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await removeIntegration(
+      new Request("https://runlattice.test/api/integrations/google", { method: "DELETE" }),
+      { params: Promise.resolve({ id: connection.id }) },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, remoteAuthorizationRetained: false, remoteAuthorizationRevoked: true });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: "POST",
+      body: new URLSearchParams({ token: "google-final-refresh" }),
+    });
+    expect(await prisma.integrationConnection.findUnique({ where: { id: connection.id } })).toBeNull();
+  });
+
+  it("revokes both Slack refresh and access tokens before deleting the final installation link", async () => {
+    const connection = await prisma.integrationConnection.create({
+      data: {
+        organizationId: workspace.organizationId, provider: "slack", name: "Final Team (T12345678)",
+        credentialsCiphertext: encryptSecret(JSON.stringify({
+          accessToken: "slack-final-access",
+          refreshToken: "slack-final-refresh",
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+          teamId: "T12345678",
+        }), `${workspace.organizationId}:slack`),
+      },
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ ok: true, revoked: true }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true, revoked: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await removeIntegration(
+      new Request("https://runlattice.test/api/integrations/slack", { method: "DELETE" }),
+      { params: Promise.resolve({ id: connection.id }) },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, remoteAuthorizationRetained: false, remoteAuthorizationRevoked: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ authorization: "Bearer slack-final-refresh" });
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ authorization: "Bearer slack-final-access" });
+    expect(await prisma.integrationConnection.findUnique({ where: { id: connection.id } })).toBeNull();
+  });
+
 });
