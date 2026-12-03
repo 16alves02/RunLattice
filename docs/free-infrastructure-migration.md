@@ -797,3 +797,51 @@ Findings:
 - Organization deletion therefore must be treated as a launch blocker for paid workspaces until a durable deletion lifecycle is implemented. Safe design required: mark workspace DELETING under the same advisory lock used by admissions; reject new run/invitation/integration/checkout activity; pause schedules; reconcile or cancel queued work and preserve running/OUTCOME_UNKNOWN evidence; cancel Stripe subscriptions and verify terminal state; revoke provider credentials; then delete or archive workspace data according to an explicit retention policy. Persist a deletion job/tombstone and Stripe customer/subscription identifiers outside the cascading organization relation so retries remain possible after partial failure. Do not rely on a single synchronous request to complete this saga.
 - User deletion also needs an explicit product policy for sole owners: transfer ownership, delete the workspace through the deletion saga, or retain an ownerless workspace in a recoverable state. Blindly cascading the user's membership is not sufficient.
 - No code change was made in this pass because safely implementing deletion requires a product decision about ownership transfer, historical run retention, paid subscription cancellation, and data-erasure timing. No production data was deleted or modified. No Stripe API calls, migrations, deployment, Railway/Supabase changes, Actions, or main-branch changes were made. Tests/typecheck/lint/Prisma validation/build were not executed.
+
+
+### Forty-seventh-pass review: durable workspace deletion contract (2026-12-03)
+
+Scope: direct inspection of `prisma/schema.prisma`, `src/lib/auth.ts`, the workflow DELETE route, billing core, Stripe client configuration and the existing deletion findings from the forty-sixth pass.
+
+Confirmed current-state gaps:
+
+- `Organization` has no lifecycle status or deletion-request timestamp. The application cannot distinguish an active workspace from one that has begun deletion using a durable database state.
+- There is no independent deletion-job/tombstone model. The current schema has no durable record that can resume a partially completed workspace deletion after the organization row or its cascading relations are removed.
+- `BillingCustomer` and `BillingSubscription` both reference `Organization` with `ON DELETE CASCADE`. Their Stripe customer and subscription identifiers are therefore lost locally when the organization is deleted, even though deleting the local rows does not cancel the remote Stripe resources.
+- `StripeEvent.organizationId` uses `ON DELETE SET NULL`, which preserves the event row but does not by itself preserve a reliable workspace-to-Stripe reconciliation path.
+- The Better Auth organization plugin configuration has invitation hooks only; it does not define a workspace deletion preflight/saga. No custom account-deletion lifecycle was found in the inspected auth configuration.
+- `Workflow.organizationId` uses `ON DELETE SET NULL`; run history remains attached to the workflow, but the workflow becomes detached. This is not equivalent to a deliberate archive or retention policy.
+- Provider credentials, OAuth states, memberships, invitations, AI credentials/usage and billing mappings are among the organization-owned relations that cascade. Revocation of external provider grants is not guaranteed by deleting local ciphertext.
+
+Required durable deletion model before enabling self-service deletion:
+
+1. Add an explicit workspace lifecycle state, initially `ACTIVE` and then `DELETING`. All admission paths must reject a workspace that is not ACTIVE. This check must occur inside the same workspace advisory-lock transaction used by run admission, invitation/member capacity, integration changes and checkout reservation; a request-time check outside the transaction is not sufficient.
+2. Add an independent deletion record keyed by an immutable workspace identifier, without a cascading foreign key to `Organization`. It must retain the Stripe customer/subscription identifiers and a minimal provider-revocation inventory required to reconcile remote cleanup. It must not retain credential plaintext or duplicate secret ciphertext unnecessarily.
+3. Make deletion requests idempotent. A repeated request returns the existing deletion job rather than creating a second cancellation/revocation sequence. Store explicit state, attempt timestamps, bounded error details, and a lease/token for concurrent workers.
+4. Pause scheduled workflows and stop new trigger admission before processing pending work. Reconcile QUEUED runs and continuations; never replay a node whose external side effect is OUTCOME_UNKNOWN. An in-flight network request cannot be recalled or rolled back by changing a database status.
+5. Cancel every known Stripe subscription and verify the resulting remote status before deleting the local billing mapping. If Stripe is unavailable or returns an ambiguous result, keep the deletion job retryable and preserve the identifiers. Customer deletion is a separate final step and must not be used as a substitute for subscription cancellation.
+6. Revoke Google/Slack and other provider grants using provider-specific APIs where supported. Local credential deletion is not proof of remote revocation. Persist which revocations were confirmed, failed, or unsupported.
+7. Only after external reconciliation should the process apply the selected retention/erasure policy and remove workspace-owned data. Keep a minimal non-secret tombstone long enough to make duplicate Stripe webhooks and delayed provider callbacks harmless.
+8. Webhook handlers must recognize a deletion tombstone and safely acknowledge events for a deleted/deleting workspace without recreating a billing mapping or retrying a foreign-key failure indefinitely. Preserve an audit record of the event and the reconciliation result.
+
+Account deletion must be a separate policy layered over workspace deletion:
+
+- A user who is the sole owner cannot simply be deleted while leaving an ownerless workspace. The flow must require ownership transfer to another eligible member or explicitly start the workspace deletion saga.
+- Removing one member from a multi-member workspace must not delete the workspace or its shared billing/provider resources.
+- Session revocation and account-data erasure must be explicit, and must not be confused with workspace resource cleanup.
+- The product must define how shared run history, audit records, and data authored by a departing member are retained or erased before implementing account self-service deletion.
+
+Safety invariants and required tests:
+
+- A workspace marked DELETING cannot admit a manual, webhook, or scheduled run; cannot activate a workflow; cannot accept an invitation; cannot add an integration; and cannot create a Stripe checkout or portal session.
+- A deletion job can be retried after process termination at every external-call boundary without losing Stripe/provider identifiers or repeating a confirmed destructive operation.
+- Concurrent deletion requests and concurrent workers cannot issue conflicting terminal transitions.
+- Stripe webhook delivery after deletion cannot recreate BillingCustomer/BillingSubscription rows for a missing organization.
+- A failed or ambiguous Stripe cancellation leaves the deletion pending and retains the identifiers; it must never be treated as success.
+- A run with an external side effect in flight or OUTCOME_UNKNOWN is not reported as safely cancelled. Its evidence is retained according to the agreed retention policy.
+- Deletion of one member does not revoke a provider connection still shared by another workspace member or delete a workspace with other members.
+- The tombstone retention period, workflow/run-history retention, legal/accounting retention, and personal-data erasure schedule remain product/legal decisions and must be specified before destructive implementation.
+
+Decision for this pass: no schema or runtime code was changed. Implementing only a status column without atomically guarding every admission path would create a false sense of safety; implementing only a tombstone without making Stripe/webhook reconciliation consume it would leave the billing orphaning bug intact. The durable contract above is the prerequisite for the next implementation pass.
+
+No Stripe API calls, customer/subscription cancellations, provider revocations, production database changes, migrations, deployment, Railway/Supabase changes, GitHub Actions, or main-branch changes were made. No tests, typecheck, lint, Prisma validation or build were run.
