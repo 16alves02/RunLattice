@@ -31,6 +31,7 @@ describe("dispatchPendingWorkflowContinuations", () => {
 
     expect(database.$transaction).toHaveBeenCalledOnce();
     expect(queryRaw).toHaveBeenCalledTimes(3);
+    expect(queryRaw.mock.calls[0][0].join("")).toContain("FOR UPDATE OF c SKIP LOCKED");
     expect(executeRaw).toHaveBeenCalledTimes(2);
     expect(transaction.workflowRunOutbox.updateMany).toHaveBeenCalledTimes(2);
   });
