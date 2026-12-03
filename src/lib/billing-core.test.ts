@@ -30,7 +30,7 @@ describe("resolveEntitledPlan", () => {
     }, now)).toBe("free");
   });
 
-  it("removes paid access after cancellation is finalized", () => {
+  it("keeps paid access during a scheduled cancellation until the paid period ends", () => {\n    expect(resolveEntitledPlan({\n      plan: "pro",\n      status: "active",\n      currentPeriodEnd: new Date("2026-12-07T12:00:00.000Z"),\n    }, now)).toBe("pro");\n  });\n\n  it("removes paid access after cancellation is finalized", () => {
     expect(resolveEntitledPlan({
       plan: "team",
       status: "canceled",
@@ -46,7 +46,7 @@ describe("resolveEntitledPlan", () => {
     }, now)).toBe("team");
   });
 
-  it("recognizes Business subscriptions", () => {
+  it("removes past-due access after the grace period expires", () => {\n    expect(resolveEntitledPlan({\n      plan: "team",\n      status: "past_due",\n      currentPeriodEnd: new Date("2026-11-06T12:00:00.000Z"),\n    }, now)).toBe("free");\n  });\n\n  it("recognizes Business subscriptions", () => {
     expect(resolveEntitledPlan({
       plan: "business",
       status: "active",
