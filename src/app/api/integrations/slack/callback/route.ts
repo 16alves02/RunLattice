@@ -101,6 +101,17 @@ export async function GET(request: Request) {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${oauthState.organizationId}, 0))`;
       const identityLockKey = `slack-team:${teamId}`;
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
+      const verifiedAgainResponse = await fetch("https://slack.com/api/auth.test", {
+        headers: { authorization: `Bearer ${tokenData.access_token}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!verifiedAgainResponse.ok) throw new Error("Slack authorization was revoked before the connection could be saved.");
+      const verifiedAgain: unknown = await verifiedAgainResponse.json();
+      if (!verifiedAgain || typeof verifiedAgain !== "object" || !("ok" in verifiedAgain) || verifiedAgain.ok !== true
+        || !("team_id" in verifiedAgain) || verifiedAgain.team_id !== teamId) {
+        throw new Error("Slack workspace identity changed before the connection could be saved.");
+      }
       const existing = await transaction.integrationConnection.findFirst({
         where: { organizationId: oauthState.organizationId, provider: "slack", name: { endsWith: `(${teamId})` } },
         select: { id: true, credentialsCiphertext: true },
@@ -153,7 +164,7 @@ export async function GET(request: Request) {
         });
       }
       return true;
-    });
+    }, { maxWait: 10_000, timeout: 20_000 });
     if (!saved) return redirectToIntegrations("error", "connection_limit_reached");
     return redirectToIntegrations("connected");
   } catch {
