@@ -293,7 +293,7 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 
 ### Sixth-pass implementation: one-node PGMQ execution path (2026-12-03)
 
-- Added `createInitialWorkflowExecutionState` and applied it to manual runs, signed webhook runs, and scheduled runs. New runs now persist the trigger node as `currentNodeId`, persist the original input plus an empty step-result map as `executionContext`, and create the first `PENDING` continuation in the same run-creation transaction.
+- Added `createInitialWorkflowExecutionState` and applied it to manual runs, signed webhook runs, and scheduled runs. Only when `RUNLATTICE_EXECUTION_PROVIDER=pgmq` is explicitly set in the Web and Worker environments do new runs persist the trigger node as `currentNodeId`, persist the original input plus an empty step-result map as `executionContext`, and create the first `PENDING` continuation in the same run-creation transaction. Legacy BullMQ mode remains unchanged.
 - Added `executeWorkflowContinuation`. It claims one continuation, loads the persisted workflow/run state, validates the saved graph, executes only the claimed node, evaluates condition nodes using the persisted context, and writes the result plus the next cursor atomically. Non-terminal nodes yield the run back to `QUEUED` and create the next continuation. Terminal nodes complete the run.
 - The executor refuses to start when the persisted context is missing or malformed. It does not silently restart from the trigger or reconstruct an empty context.
 - Added a PGMQ batch consumer using `pgmq.read` with a 120-second visibility timeout and explicit `pgmq.delete` acknowledgement. It acknowledges only terminal results or missing continuation IDs. Capacity deferrals and in-flight duplicate claims remain unacknowledged for later visibility/redelivery.
@@ -308,7 +308,7 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 - Unit tests were added for initial state seeding, one-node execution, terminal completion, capacity deferral, missing context refusal, unknown external outcomes, PGMQ acknowledgement, and redelivery behavior. They have not been executed.
 - TypeScript, ESLint, Prisma Client generation, Prisma migration validation, PostgreSQL integration tests, and build have not been run.
 - The live Supabase project has not had PGMQ enabled and no queue has been created. The new Prisma migrations have not been applied.
-- Do not set `RUNLATTICE_EXECUTION_PROVIDER=pgmq` yet. The code is feature-gated, but activation requires the migrations, PGMQ extension and queue, an explicit backfill/reconciliation of existing queued runs, and a tested cutover/rollback window.
+- Do not set `RUNLATTICE_EXECUTION_PROVIDER=pgmq` yet. The code is feature-gated, but activation requires setting the flag consistently in Web and Worker, applying the migrations, enabling PGMQ and creating its queue, explicitly backfilling/reconciling existing queued runs, and completing a tested cutover/rollback window.
 - Redis and BullMQ remain required for scheduled triggers in this phase. This is not yet the final all-in-one infrastructure migration.
 
 
