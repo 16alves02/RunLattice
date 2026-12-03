@@ -82,7 +82,7 @@ describe("Google and Slack OAuth connection security", () => {
     }
   });
 
-  it("requires the initiating MFA session and revalidates the Google grant before saving", async () => {
+  it("requires the initiating user session and revalidates the Google grant before saving", async () => {
     const started = await startGoogleOAuth(new Request("https://runlattice.test/api/integrations/google/connect", {
       headers: { cookie: "test-session" },
     }));
