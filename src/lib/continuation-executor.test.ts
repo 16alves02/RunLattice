@@ -187,6 +187,22 @@ describe("executeWorkflowContinuation", () => {
     expect(database.$transaction).toHaveBeenCalledOnce();
   });
 
+  it("does not report a pre-step failure as durable when the run transition affects no row", async () => {
+    const { database, run, transaction } = createDatabase();
+    (run as { executionContext: unknown }).executionContext = null;
+    transaction.workflowRun.updateMany.mockResolvedValue({ count: 0 });
+    const executeAction = vi.fn();
+
+    await expect(executeWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+    }, { executeAction, isOutcomeUnknown: () => false }))
+      .rejects.toThrow("lease changed before the pre-step failure could be recorded");
+
+    expect(executeAction).not.toHaveBeenCalled();
+    expect(transaction.workflowRunContinuation.updateMany).not.toHaveBeenCalled();
+  });
+
   it("leaves a continuation unclaimed when workspace capacity is full", async () => {
     const { database } = createDatabase();
     mocks.claim.mockResolvedValue({ claimed: false, reason: "capacity" });
