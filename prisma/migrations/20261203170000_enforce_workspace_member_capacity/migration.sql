@@ -52,7 +52,8 @@ BEGIN
     INTO pending_invitations
     FROM public."Invitation"
     WHERE "organizationId" = NEW."organizationId"
-      AND "status" = 'pending';
+      AND "status" = 'pending'
+      AND "expiresAt" > (now() AT TIME ZONE 'UTC');
 
     IF current_members + pending_invitations >= member_limit THEN
       RAISE EXCEPTION 'workspace member capacity reached'
