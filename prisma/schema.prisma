@@ -22,6 +22,14 @@ enum RunStatus {
   CANCELLED
 }
 
+enum WorkflowRunContinuationStatus {
+  PENDING
+  DISPATCHED
+  CLAIMED
+  COMPLETED
+  FAILED
+}
+
 enum TriggerType {
   MANUAL
   WEBHOOK
@@ -218,16 +226,21 @@ model WorkflowRunOutbox {
 
 
 model WorkflowRunContinuation {
-  id          String      @id @default(cuid())
-  runId       String
-  nodeId      String
-  dedupeKey   String      @unique
+  id           String                           @id @default(cuid())
+  runId        String
+  nodeId       String
+  dedupeKey    String                           @unique
+  status       WorkflowRunContinuationStatus    @default(PENDING)
   dispatchedAt DateTime?
-  attempts    Int         @default(0)
-  lastError   String?
-  createdAt   DateTime    @default(now())
-  run         WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  claimToken   String?                          @unique
+  claimedAt    DateTime?
+  completedAt  DateTime?
+  attempts     Int                              @default(0)
+  lastError    String?
+  createdAt    DateTime                         @default(now())
+  run          WorkflowRun                      @relation(fields: [runId], references: [id], onDelete: Cascade)
 
+  @@index([status, createdAt])
   @@index([dispatchedAt, createdAt])
   @@index([runId, createdAt])
 }
