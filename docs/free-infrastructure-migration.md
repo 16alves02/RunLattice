@@ -274,7 +274,8 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 
 #### Remaining lifecycle work and safety limits
 
-- No dispatcher currently changes `PENDING` to `DISPATCHED`; no consumer invokes the claim helper yet.
+- Added `dispatchPendingWorkflowContinuations`. It selects bounded batches with `FOR UPDATE SKIP LOCKED`, calls `pgmq.send`, and changes each row from `PENDING` to `DISPATCHED` in the same PostgreSQL transaction. If enqueue or acknowledgement fails, the transaction rolls both back. The queue must already exist as `workflow_continuations`.
+- No consumer invokes the claim helper yet; the active worker still does not read PGMQ messages.
 - The active BullMQ worker still processes complete workflows inline. It does not send a continuation ID, restore `currentNodeId` / `executionContext`, or complete continuation rows.
 - BullMQ publication and PostgreSQL state changes are not atomic. The eventual PGMQ adapter must enqueue and transition dispatch state in one PostgreSQL transaction. A BullMQ adapter, if used temporarily, must use stable continuation IDs and rely on the database claim as the final duplicate fence.
 - A claimed continuation is not automatically reclaimed after a crash. The existing stale-run recovery still fails the run and preserves `OUTCOME_UNKNOWN` for interrupted external actions. Automatic resumption is intentionally deferred until worker heartbeat, claim renewal, safe internal-step retry, and external-action idempotency rules are implemented together.
@@ -287,3 +288,4 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 - Supabase documents `pgmq.send(queue_name, msg, delay)`, `pgmq.read(queue_name, vt, qty)`, and explicit `delete` / `archive` operations. The dispatcher should enqueue and update the continuation row in the same PostgreSQL transaction; the consumer should acknowledge only after its database checkpoint commits.
 - Supabase's 2025 changelog documented a potential `delay` parameter behavior change between PGMQ 1.4.4 and 1.5.1. The target project currently has no PGMQ extension installed, so the exact version installed when the extension is enabled must be inspected before relying on delayed messages. Until then, do not build capacity retry around the `delay` argument.
 - The extension and queue have not been enabled or created in the live Supabase project. No database changes were made as part of this implementation pass.
+- The PGMQ dispatcher and its unit tests are source-only at this point. They have not been run against a PostgreSQL instance with PGMQ installed.
