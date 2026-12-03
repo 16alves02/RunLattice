@@ -220,3 +220,30 @@ Consequently, do not describe the current branch as resumable yet. The next impl
 - This is only durable continuation intent. No dispatcher or consumer reads `WorkflowRunContinuation` yet, and the worker still executes full workflows in one BullMQ job. Do not call this resumable or deploy it yet.
 
 Validation remains static review only; the new migration has not been applied and tests/typecheck/build have not been run.
+
+### Third-pass review: continuation lifecycle constraints (2026-12-03)
+
+The current worker's claim and completion behavior was inspected in detail:
+
+- Queue messages currently contain only `runId` and `workflowId`.
+- A worker claims a run only through the `QUEUED` → `RUNNING` transition and assigns a new random lease token.
+- Workspace concurrency counts rows whose run status is `RUNNING`.
+- Every job starts from the trigger node and reconstructs an empty `steps` context from `run.input`; it does not load `currentNodeId` or `executionContext`.
+- The current worker finishes the run as `SUCCEEDED` only after its full in-process node loop ends.
+- `WorkflowRunStep.attempt` defaults to 1, and the current worker does not explicitly calculate a later attempt number.
+
+These facts mean that adding a continuation dispatcher alone would be unsafe. The worker must first gain a distinct continuation-message path and a transactional claim protocol.
+
+The next worker design must resolve all of the following before implementation:
+
+1. **Run state between nodes:** decide whether a run returns to `QUEUED` between node invocations or remains `RUNNING` with a safely transferred lease. If it returns to `QUEUED`, the checkpoint transaction must atomically persist the cursor/context, create the continuation intent, clear the old lease, and release the active-concurrency slot. A subsequent consumer must reacquire the workspace admission lock and a fresh lease before executing the node.
+2. **Message identity:** initial-run messages and continuation messages need distinct, stable IDs. A continuation consumer must verify that the message's continuation row belongs to the run and that its node matches the persisted cursor; stale or duplicate messages must become harmless no-ops.
+3. **Continuation lifecycle:** `dispatchedAt` alone does not describe whether a continuation has been claimed or completed. The schema/protocol needs explicit, transactionally maintained claim and completion semantics, including bounded retry and stale-claim recovery.
+4. **Queue atomicity:** publishing to BullMQ and then updating PostgreSQL still has a crash window. The target PGMQ adapter should enqueue and update the continuation's dispatch state in the same PostgreSQL transaction, with a stable message identity. Do not describe a BullMQ publish-then-ack dispatcher as atomic.
+5. **Step attempts:** retries must allocate the next `WorkflowRunStep.attempt` without violating the unique `(runId, nodeId, attempt)` constraint. The retry policy must distinguish safe internal work from external actions whose delivery outcome is unknown.
+6. **Terminal state:** when the selected path has no next node, the final step checkpoint and transition to `SUCCEEDED` should be atomic. A continuation must not be created for a terminal node.
+7. **Branch and context fidelity:** each invocation must load the persisted execution context and resolve the next node using the same condition-branch semantics as the existing engine.
+
+The existing graph validator rejects cycles and multiple incoming edges, and supports one condition node with true/false branches. This makes a deterministic per-run/per-step continuation key reasonable for the current graph model, but it does not replace consumer-side validation.
+
+**Implementation decision:** do not add a dispatcher or change the production worker until the run-state transition, continuation lifecycle, and PGMQ transaction boundary are represented in tests. The current BullMQ worker remains the production execution path.
