@@ -236,3 +236,43 @@ describe("persistRunStepCheckpoint", () => {
 
     expect(database.$transaction).not.toHaveBeenCalled();
   });
+
+
+  it("completes the claimed continuation in the same checkpoint transaction", async () => {
+    const continuationUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "run-1" }]),
+      workflowRunStep: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      workflowRun: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      workflowRunContinuation: {
+        create: vi.fn().mockResolvedValue({}),
+        updateMany: continuationUpdate,
+      },
+    };
+    const database = {
+      $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
+    };
+    const finishedAt = new Date("2026-12-03T10:00:00.000Z");
+
+    await expect(persistRunStepCheckpoint(database as never, {
+      runId: "run-1",
+      leaseToken: "lease-1",
+      stepId: "step-2",
+      continuationId: "continuation-1",
+      nextNodeId: "node-3",
+      executionContext: { steps: { "node-2": { ok: true } } },
+      stepResult: { ok: true },
+      output: { executionMode: "LIVE", steps: [] },
+      finishedAt,
+    })).resolves.toBe(true);
+
+    expect(continuationUpdate).toHaveBeenCalledWith({
+      where: {
+        id: "continuation-1",
+        runId: "run-1",
+        status: "CLAIMED",
+        claimToken: "lease-1",
+      },
+      data: { status: "COMPLETED", completedAt: finishedAt },
+    });
+  });
