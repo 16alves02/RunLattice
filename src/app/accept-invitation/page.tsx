@@ -27,6 +27,9 @@ export default function AcceptInvitationPage() {
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id")?.trim() ?? "";
     setInvitationId(id);
+    setInvitation(null);
+    setError("");
+    setAccepted(false);
     if (!id) {
       setError("This invitation link is incomplete.");
       return;
