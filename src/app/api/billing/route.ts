@@ -50,76 +50,116 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The selected plan is not configured in Stripe yet." }, { status: 503 });
     }
 
-    const checkout = await prisma.$transaction(async (transaction) => {
+    const [user, organization] = await Promise.all([
+      prisma.user.findUnique({ where: { id: access.context.userId }, select: { email: true } }),
+      prisma.organization.findUnique({ where: { id: access.context.organizationId }, select: { name: true } }),
+    ]);
+    if (!organization) throw new Error("WORKSPACE_NOT_FOUND");
+
+    // Customer creation is idempotent and outside the database transaction.
+    let customer = await prisma.billingCustomer.findUnique({ where: { organizationId: access.context.organizationId } });
+    if (!customer) {
+      const stripeCustomer = await stripe.customers.create({
+        ...(user?.email ? { email: user.email } : {}),
+        name: organization.name,
+        metadata: { organizationId: access.context.organizationId },
+      }, { idempotencyKey: `runlattice-customer-${access.context.organizationId}` });
+      customer = await prisma.billingCustomer.upsert({
+        where: { organizationId: access.context.organizationId },
+        create: { organizationId: access.context.organizationId, stripeCustomerId: stripeCustomer.id },
+        update: {},
+      });
+    }
+
+    const intent = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${access.context.organizationId}))`;
-      const [user, organization, existingSubscription] = await Promise.all([
-        transaction.user.findUnique({ where: { id: access.context.userId }, select: { email: true } }),
-        transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { name: true } }),
-        transaction.billingSubscription.findUnique({ where: { organizationId: access.context.organizationId } }),
-      ]);
-      if (!organization) throw new Error("WORKSPACE_NOT_FOUND");
+      const existingSubscription = await transaction.billingSubscription.findUnique({
+        where: { organizationId: access.context.organizationId },
+      });
       if (existingSubscription && ["active", "trialing", "past_due"].includes(existingSubscription.status)) {
         throw new Error("SUBSCRIPTION_EXISTS");
       }
-
-      let customer = await transaction.billingCustomer.findUnique({ where: { organizationId: access.context.organizationId } });
-      if (!customer) {
-        const stripeCustomer = await stripe.customers.create({
-          ...(user?.email ? { email: user.email } : {}),
-          name: organization.name,
-          metadata: { organizationId: access.context.organizationId },
-        }, { idempotencyKey: `runlattice-customer-${access.context.organizationId}` });
-        customer = await transaction.billingCustomer.create({
-          data: { organizationId: access.context.organizationId, stripeCustomerId: stripeCustomer.id },
-        });
+      const currentCustomer = await transaction.billingCustomer.findUnique({
+        where: { organizationId: access.context.organizationId },
+      });
+      if (!currentCustomer || currentCustomer.stripeCustomerId !== customer!.stripeCustomerId) {
+        throw new Error("BILLING_CUSTOMER_CHANGED");
       }
 
-      if (customer.checkoutSessionId && customer.checkoutExpiresAt && customer.checkoutExpiresAt > new Date()) {
-        const pending = await stripe.checkout.sessions.retrieve(customer.checkoutSessionId);
-        if (pending.status === "open" && pending.url && customer.checkoutPriceId === priceId) {
-          return { url: pending.url };
+      if (currentCustomer.checkoutSessionId && currentCustomer.checkoutExpiresAt && currentCustomer.checkoutExpiresAt > new Date()) {
+        const pending = await stripe.checkout.sessions.retrieve(currentCustomer.checkoutSessionId);
+        if (pending.status === "open" && currentCustomer.checkoutPriceId === priceId) {
+          return { kind: "existing" as const, sessionId: pending.id };
         }
-        if (pending.status === "open") await stripe.checkout.sessions.expire(pending.id);
+        if (pending.status === "open") throw new Error("PENDING_CHECKOUT_DIFFERENT_PLAN");
         if (pending.status === "complete") throw new Error("CHECKOUT_ALREADY_COMPLETED");
       }
 
-      const session = await stripe.checkout.sessions.create({
-        mode: "subscription",
-        payment_method_collection: "always",
-        customer: customer.stripeCustomerId,
-        client_reference_id: access.context.organizationId,
-        line_items: [{ price: priceId, quantity: 1 }],
-        success_url: `${origin}/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${origin}/billing?checkout=cancelled`,
-        allow_promotion_codes: true,
-        billing_address_collection: "required",
-        tax_id_collection: { enabled: true },
-        ...(process.env.STRIPE_AUTOMATIC_TAX_ENABLED === "true" ? { automatic_tax: { enabled: true } } : {}),
-        customer_update: { address: "auto", name: "auto" },
-        metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval },
-        subscription_data: {
-          trial_period_days: 14,
-          trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
-          metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval },
-        },
-      }, { idempotencyKey: `runlattice-checkout-${access.context.organizationId}-${randomUUID()}` });
-      if (!session.url || !session.expires_at) throw new Error("STRIPE_CHECKOUT_URL_MISSING");
+      const now = new Date();
+      const requestIsFresh = currentCustomer.checkoutRequestId
+        && currentCustomer.checkoutRequestedAt
+        && currentCustomer.checkoutRequestedAt.getTime() > now.getTime() - 120_000;
+      if (requestIsFresh) throw new Error("CHECKOUT_CREATION_IN_PROGRESS");
 
+      const requestId = currentCustomer.checkoutRequestId ?? randomUUID();
       await transaction.billingCustomer.update({
         where: { organizationId: access.context.organizationId },
         data: {
-          checkoutSessionId: session.id,
+          checkoutRequestId: requestId,
+          checkoutRequestedAt: now,
           checkoutPriceId: priceId,
-          checkoutExpiresAt: new Date(session.expires_at * 1000),
+          checkoutSessionId: null,
+          checkoutExpiresAt: null,
         },
       });
-      return { url: session.url };
+      return { kind: "create" as const, requestId, stripeCustomerId: currentCustomer.stripeCustomerId };
     });
-    return NextResponse.json({ url: checkout.url });
+
+    if (intent.kind === "existing") {
+      const pending = await stripe.checkout.sessions.retrieve(intent.sessionId);
+      if (pending.status !== "open" || !pending.url) throw new Error("CHECKOUT_ALREADY_COMPLETED");
+      return NextResponse.json({ url: pending.url });
+    }
+
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      payment_method_collection: "always",
+      customer: intent.stripeCustomerId,
+      client_reference_id: access.context.organizationId,
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${origin}/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/billing?checkout=cancelled`,
+      allow_promotion_codes: true,
+      billing_address_collection: "required",
+      tax_id_collection: { enabled: true },
+      ...(process.env.STRIPE_AUTOMATIC_TAX_ENABLED === "true" ? { automatic_tax: { enabled: true } } : {}),
+      customer_update: { address: "auto", name: "auto" },
+      metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval },
+      subscription_data: {
+        trial_period_days: 14,
+        trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
+        metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval },
+      },
+    }, { idempotencyKey: `runlattice-checkout-${intent.requestId}` });
+    if (!session.url || !session.expires_at) throw new Error("STRIPE_CHECKOUT_URL_MISSING");
+
+    const persisted = await prisma.billingCustomer.updateMany({
+      where: {
+        organizationId: access.context.organizationId,
+        checkoutRequestId: intent.requestId,
+      },
+      data: {
+        checkoutSessionId: session.id,
+        checkoutExpiresAt: new Date(session.expires_at * 1000),
+      },
+    });
+    if (persisted.count !== 1) throw new Error("CHECKOUT_RESERVATION_LOST");
+    return NextResponse.json({ url: session.url });
+
   } catch (error) {
     const code = error instanceof Error ? error.message : "Unknown error";
     if (code === "WORKSPACE_NOT_FOUND") return NextResponse.json({ error: "Workspace not found." }, { status: 404 });
-    if (code === "SUBSCRIPTION_EXISTS" || code === "CHECKOUT_ALREADY_COMPLETED") {
+    if (code === "SUBSCRIPTION_EXISTS" || code === "CHECKOUT_ALREADY_COMPLETED" || code === "PENDING_CHECKOUT_DIFFERENT_PLAN" || code === "CHECKOUT_CREATION_IN_PROGRESS") {
       return NextResponse.json({ error: "This workspace already has a subscription or a completed checkout. Use the billing portal or wait for Stripe confirmation." }, { status: 409 });
     }
     console.error("[billing] Request failed:", code);
