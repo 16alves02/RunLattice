@@ -34,6 +34,21 @@ async function createIdentity(email: string): Promise<TestIdentity> {
   return { id: id!, email, cookie: cookie! };
 }
 
+async function enableTeamPlan(organizationId: string) {
+  const suffix = randomUUID();
+  await prisma.billingSubscription.create({
+    data: {
+      organizationId,
+      stripeSubscriptionId: `sub_test_${suffix}`,
+      stripeCustomerId: `cus_test_${suffix}`,
+      stripePriceId: `price_team_test_${suffix}`,
+      plan: "team",
+      status: "active",
+      currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    },
+  });
+}
+
 async function post(path: string, cookie: string, body: Record<string, unknown>) {
   return auth.handler(new Request(`http://localhost:3000/api/auth${path}`, {
     method: "POST",
@@ -67,6 +82,7 @@ describe("Better Auth organization invitation lifecycle", () => {
     });
     expect(created.status).toBe(200);
     const organization = await created.json() as { id: string };
+    await enableTeamPlan(organization.id);
 
     const invited = await post("/organization/invite-member", owner.cookie, {
       email: recipient.email,
@@ -120,6 +136,7 @@ describe("Better Auth organization invitation lifecycle", () => {
     });
     expect(created.status).toBe(200);
     const organization = await created.json() as { id: string };
+    await enableTeamPlan(organization.id);
 
     const invited = await post("/organization/invite-member", owner.cookie, {
       email: recipient.email,
