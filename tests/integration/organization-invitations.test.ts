@@ -1,0 +1,143 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+
+vi.mock("../../src/lib/email", () => ({
+  sendTransactionalEmail: vi.fn().mockResolvedValue(undefined),
+}));
+
+import { sendTransactionalEmail } from "../../src/lib/email";
+import { auth } from "../../src/lib/auth";
+import { prisma } from "../../src/lib/prisma";
+
+type TestIdentity = { id: string; email: string; cookie: string };
+
+async function createIdentity(email: string): Promise<TestIdentity> {
+  const signup = await auth.handler(new Request("http://localhost:3000/api/auth/sign-up/email", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Workspace Test", email, password: "RunLattice-Test-Password-2026!" }),
+  }));
+  expect(signup.status).toBe(200);
+  const signupBody = await signup.json() as { user?: { id?: string } };
+  const id = signupBody.user?.id;
+  expect(id).toBeTruthy();
+  await prisma.user.update({ where: { id: id! }, data: { emailVerified: true } });
+
+  const signin = await auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password: "RunLattice-Test-Password-2026!" }),
+  }));
+  expect(signin.status).toBe(200);
+  const cookie = (signin.headers.get("set-cookie") ?? "").match(/(?:__Secure-)?better-auth\.session_token=[^;]+/)?.[0];
+  expect(cookie).toBeTruthy();
+  return { id: id!, email, cookie: cookie! };
+}
+
+async function post(path: string, cookie: string, body: Record<string, unknown>) {
+  return auth.handler(new Request(`http://localhost:3000/api/auth${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify(body),
+  }));
+}
+
+describe("Better Auth organization invitation lifecycle", () => {
+  const userIds: string[] = [];
+
+  afterEach(async () => {
+    if (userIds.length) {
+      await prisma.user.deleteMany({ where: { id: { in: userIds.splice(0) } } });
+    }
+    vi.mocked(sendTransactionalEmail).mockClear();
+  });
+
+  it("delivers an invitation, requires the invited identity, and prevents reuse", async () => {
+    const suffix = randomUUID();
+    const owner = await createIdentity(`owner-${suffix}@example.test`);
+    userIds.push(owner.id);
+    const recipient = await createIdentity(`recipient-${suffix}@example.test`);
+    userIds.push(recipient.id);
+    const outsider = await createIdentity(`outsider-${suffix}@example.test`);
+    userIds.push(outsider.id);
+
+    const created = await post("/organization/create", owner.cookie, {
+      name: "Invitation Test Workspace",
+      slug: `invitation-test-${suffix}`,
+    });
+    expect(created.status).toBe(200);
+    const organization = await created.json() as { id: string };
+
+    const invited = await post("/organization/invite-member", owner.cookie, {
+      email: recipient.email,
+      role: "member",
+      organizationId: organization.id,
+    });
+    expect(invited.status).toBe(200);
+    expect(sendTransactionalEmail).toHaveBeenCalledTimes(1);
+    const email = vi.mocked(sendTransactionalEmail).mock.calls[0]?.[0];
+    expect(email?.to).toBe(recipient.email);
+    expect(email?.text).toContain("/accept-invitation?id=");
+
+    const invitation = await prisma.invitation.findFirstOrThrow({
+      where: { organizationId: organization.id, email: recipient.email, status: "pending" },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const wrongIdentity = await post("/organization/accept-invitation", outsider.cookie, {
+      invitationId: invitation.id,
+    });
+    expect(wrongIdentity.status).not.toBe(200);
+    expect(await prisma.member.findUnique({
+      where: { organizationId_userId: { organizationId: organization.id, userId: outsider.id } },
+    })).toBeNull();
+
+    const accepted = await post("/organization/accept-invitation", recipient.cookie, {
+      invitationId: invitation.id,
+    });
+    expect(accepted.status).toBe(200);
+    expect(await prisma.member.findUnique({
+      where: { organizationId_userId: { organizationId: organization.id, userId: recipient.id } },
+    })).not.toBeNull();
+
+    const reused = await post("/organization/accept-invitation", recipient.cookie, {
+      invitationId: invitation.id,
+    });
+    expect(reused.status).not.toBe(200);
+    expect(await prisma.member.count({ where: { organizationId: organization.id, userId: recipient.id } })).toBe(1);
+  });
+
+  it("rejects an expired invitation and leaves the recipient outside the workspace", async () => {
+    const suffix = randomUUID();
+    const owner = await createIdentity(`expiry-owner-${suffix}@example.test`);
+    userIds.push(owner.id);
+    const recipient = await createIdentity(`expiry-recipient-${suffix}@example.test`);
+    userIds.push(recipient.id);
+
+    const created = await post("/organization/create", owner.cookie, {
+      name: "Expired Invitation Workspace",
+      slug: `expired-invitation-${suffix}`,
+    });
+    expect(created.status).toBe(200);
+    const organization = await created.json() as { id: string };
+
+    const invited = await post("/organization/invite-member", owner.cookie, {
+      email: recipient.email,
+      role: "member",
+      organizationId: organization.id,
+    });
+    expect(invited.status).toBe(200);
+    const invitation = await prisma.invitation.findFirstOrThrow({
+      where: { organizationId: organization.id, email: recipient.email },
+    });
+    await prisma.invitation.update({ where: { id: invitation.id }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+
+    const accepted = await post("/organization/accept-invitation", recipient.cookie, {
+      invitationId: invitation.id,
+    });
+    expect(accepted.status).not.toBe(200);
+    expect(await prisma.member.findUnique({
+      where: { organizationId_userId: { organizationId: organization.id, userId: recipient.id } },
+    })).toBeNull();
+  });
+});
