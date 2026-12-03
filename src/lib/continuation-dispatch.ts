@@ -62,6 +62,14 @@ export async function dispatchPendingWorkflowContinuations(
       if (updated !== 1) {
         throw new Error("Continuation state changed while publishing its PGMQ message.");
       }
+
+      // The initial continuation is now the durable queue hand-off for this run.
+      // Mark the legacy run outbox as delivered in the same transaction so a later
+      // BullMQ-mode restart cannot enqueue the same run through the old path.
+      await transaction.workflowRunOutbox.updateMany({
+        where: { runId: continuation.runId, dispatchedAt: null },
+        data: { dispatchedAt: now, attempts: { increment: 1 }, lastError: null },
+      });
     }
 
     return pending.length;
