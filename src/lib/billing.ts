@@ -90,7 +90,7 @@ export async function syncStripeSubscription(
   await prisma.$transaction(async (transaction) => {
     // Serialize subscription snapshots per workspace so an older Stripe event
     // cannot overwrite a newer event that was committed concurrently.
-    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
     const customerForWorkspace = await transaction.billingCustomer.findUnique({ where: { organizationId } });
     if (customerForWorkspace && customerForWorkspace.stripeCustomerId !== customerId) {
       throw new Error("RunLattice workspace is already assigned to a different Stripe customer.");
