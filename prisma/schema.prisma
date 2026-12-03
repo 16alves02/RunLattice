@@ -373,6 +373,8 @@ model BillingCustomer {
   checkoutSessionId String?     @unique
   checkoutPriceId String?
   checkoutExpiresAt DateTime?
+  checkoutRequestId String?    @unique
+  checkoutRequestedAt DateTime?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
