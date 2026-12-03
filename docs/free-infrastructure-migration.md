@@ -518,3 +518,17 @@ The PGMQ executor previously read the subscription and calculated the concurrenc
 - The monthly run quota path already reads the subscription after acquiring the same workspace advisory lock. No changes were made to monthly quota counting in this pass.
 
 This closes the stale-plan read window for PGMQ concurrency admission at the transaction's subscription read. It does not retroactively stop already RUNNING executions after a downgrade; those executions are allowed to finish, while new admissions use the current entitlement. Unit tests and PostgreSQL concurrency/downgrade integration tests have not been executed.
+
+
+## Twenty-sixth-pass review: monthly run quota admission (2026-12-03)
+
+Reviewed the manual run route, signed webhook route, scheduled-run worker path, shared quota helper, and entitlement usage query.
+
+- Manual runs, signed webhook deliveries, and scheduled runs all create WorkflowRun records through createQuotaBoundWorkflowRun. The webhook delivery deduplication insert is inside the same transaction callback as run creation, so a quota rejection does not consume the delivery ID.
+- The quota helper serializes admissions by workspace with a transaction-scoped PostgreSQL advisory lock, reads the current subscription after acquiring that lock, counts the workspace's runs, and creates the run in the same transaction. This prevents concurrent requests from consuming the same final monthly slot.
+- Monthly usage is defined as a UTC calendar month, not the Stripe subscription renewal window. The entitlement display and admission check now use the same half-open interval [month start, next month start), excluding future-dated records and avoiding boundary ambiguity.
+- Fixed a month-rollover race: the quota clock and period bounds are now resolved after acquiring the workspace lock. A request waiting across UTC midnight on the first day of a month is evaluated against the new month.
+- Added tests for UTC offset handling, month boundaries, and leap-year February.
+- Scheduled-run quota exhaustion is logged and skipped; manual and webhook requests return HTTP 402 with usage/limit details. Duplicate webhook delivery IDs remain HTTP 409.
+
+The three known creation paths are covered by the shared admission helper. This was a source-level audit; the tests have been added but not executed, and no PostgreSQL concurrency test or typecheck/lint/build has been run. No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, Actions, or main-branch files were changed.
