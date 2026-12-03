@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/validation", () => ({
   workflowDefinitionSchema: {
@@ -14,6 +14,8 @@ const definition = {
 };
 
 describe("createInitialWorkflowExecutionState", () => {
+  beforeEach(() => vi.stubEnv("RUNLATTICE_EXECUTION_PROVIDER", "pgmq"));
+  afterEach(() => vi.unstubAllEnvs());
   it("persists the trigger cursor, input context and first continuation", () => {
     const input = { customerId: "customer-1", source: "manual" };
     const state = createInitialWorkflowExecutionState(definition, input);
