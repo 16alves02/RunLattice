@@ -19,7 +19,7 @@ vi.mock("@/lib/schedule", () => ({
   syncWorkflowSchedule,
 }));
 
-import { DELETE } from "@/app/api/workflows/[id]/route";
+import { DELETE, GET } from "@/app/api/workflows/[id]/route";
 
 describe("DELETE /api/workflows/[id]", () => {
   beforeEach(() => {
@@ -67,5 +67,41 @@ describe("DELETE /api/workflows/[id]", () => {
     expect(deleteMany).toHaveBeenCalledWith({
       where: { id: "workflow-owned", organizationId: "workspace-owner" },
     });
+  });
+});
+
+
+describe("GET /api/workflows/[id]", () => {
+  beforeEach(() => {
+    findFirst.mockReset();
+    getRequestWorkspace.mockReset();
+    getRequestWorkspace.mockResolvedValue({
+      context: { userId: "user-owner", organizationId: "workspace-owner", role: "owner" },
+    });
+  });
+
+  it("selects only builder fields and excludes webhook secrets and internal run state", async () => {
+    findFirst.mockResolvedValue({
+      id: "workflow-owned", name: "Safe workflow", description: "", status: "ACTIVE",
+      triggerType: "MANUAL", definition: { nodes: [], edges: [] },
+      createdAt: new Date("2026-01-01T00:00:00.000Z"), updatedAt: new Date("2026-01-02T00:00:00.000Z"),
+    });
+    const response = await GET(
+      new Request("http://localhost/api/workflows/workflow-owned"),
+      { params: Promise.resolve({ id: "workflow-owned" }) },
+    );
+    expect(response.status).toBe(200);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: "workflow-owned", organizationId: "workspace-owner" },
+      select: {
+        id: true, name: true, description: true, status: true, triggerType: true,
+        definition: true, createdAt: true, updatedAt: true,
+      },
+    });
+    const payload = await response.json();
+    expect(payload.data).not.toHaveProperty("webhookSecretCiphertext");
+    expect(payload.data).not.toHaveProperty("runs");
+    expect(payload.data).not.toHaveProperty("executionContext");
+    expect(payload.data).not.toHaveProperty("leaseToken");
   });
 });
