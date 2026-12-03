@@ -684,3 +684,5 @@ Remaining limitations and validation:
 - No local typecheck, lint, unit/integration test, Prisma validation/generation, build, live email, production database, Railway configuration, deployment, GitHub Actions, or `main` branch change was performed. No claim of runtime success is made.
 
 - Follow-up consistency check: expired invitations remain historically pending in the Better Auth table but are excluded from both the plugin's active pending-invitation count and the database capacity trigger. The member-management UI also hides expired pending records. The expiry regression test verifies a new seat can be reserved after the prior invite expires.
+
+- Follow-up authentication continuity check: Better Auth 1.7.18 issues a `twoFactorRedirect` challenge without an authenticated session. The previous fixed `twoFactorPage` redirect discarded the invitation callback path. The client now routes credential challenges through a callback-aware 2FA page, which restores the safe internal destination after TOTP/backup-code verification and creates a default workspace only for non-invitation sign-ins.
