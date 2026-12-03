@@ -1,4 +1,4 @@
-import { createSlackOAuthState } from "@/lib/slack-oauth";
+import { createSlackAuthorizationUrl, createSlackOAuthState } from "@/lib/slack-oauth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
@@ -59,13 +59,7 @@ export async function GET(request: Request) {
       },
     });
 
-    const authorization = new URL("https://slack.com/oauth/v2/authorize");
-    authorization.search = new URLSearchParams({
-      client_id: config.clientId,
-      redirect_uri: config.redirectUri,
-      scope: "chat:write",
-      state,
-    }).toString();
+    const authorization = createSlackAuthorizationUrl(config.clientId, config.redirectUri, state);
     return NextResponse.redirect(authorization, { status: 302 });
   } catch {
     return NextResponse.json({ error: "Unable to start Slack authorization." }, { status: 503 });
