@@ -14,13 +14,14 @@ function subscriptionEvent(input: {
   organizationId: string;
   priceId: string;
   interval: "month" | "year";
+  createdAt?: number;
 }) {
   const now = Math.floor(Date.now() / 1000);
   return JSON.stringify({
     id: input.eventId,
     object: "event",
     api_version: "2026-10-29",
-    created: now,
+    created: input.createdAt ?? now,
     data: {
       object: {
         id: input.subscriptionId,
@@ -119,6 +120,44 @@ describe("Stripe subscription synchronization", () => {
     subscription = await prisma.billingSubscription.findUnique({ where: { organizationId } });
     expect(subscription).toMatchObject({ plan: "pro", billingInterval: "year", status: "active" });
     expect(subscription?.stripePriceId).toBe("price_test_pro_year");
+  });
+
+
+  it("does not let an older subscription event overwrite a newer snapshot", async () => {
+    organizationId = randomUUID();
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Out-of-order billing test", slug: `billing-order-${organizationId}` },
+    });
+    const subscriptionId = `sub_order_${randomUUID()}`;
+    const customerId = `cus_order_${randomUUID()}`;
+    const newerCreatedAt = Math.floor(Date.now() / 1000);
+
+    const newerResponse = await deliver(subscriptionEvent({
+      eventId: `evt_newer_${randomUUID()}`,
+      subscriptionId,
+      customerId,
+      organizationId,
+      priceId: "price_test_pro_year",
+      interval: "year",
+      createdAt: newerCreatedAt,
+    }));
+    expect(newerResponse.status).toBe(200);
+
+    const olderResponse = await deliver(subscriptionEvent({
+      eventId: `evt_older_${randomUUID()}`,
+      subscriptionId,
+      customerId,
+      organizationId,
+      priceId: "price_test_pro_month",
+      interval: "month",
+      createdAt: newerCreatedAt - 60,
+    }));
+    expect(olderResponse.status).toBe(200);
+
+    const stored = await prisma.billingSubscription.findUnique({ where: { organizationId } });
+    expect(stored?.stripePriceId).toBe("price_test_pro_year");
+    expect(stored?.billingInterval).toBe("year");
+    expect(stored?.stripeEventCreatedAt?.getTime()).toBe(newerCreatedAt * 1000);
   });
 
   it("does not grant a paid plan from metadata when the Stripe Price ID is unconfigured", async () => {
