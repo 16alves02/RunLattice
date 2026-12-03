@@ -92,6 +92,11 @@ export async function executeWorkflowContinuation(
     throw new Error("The claimed workflow run could not be loaded consistently.");
   }
 
+  const priorOutput = run.output && typeof run.output === "object" && !Array.isArray(run.output)
+    ? run.output
+    : null;
+  const previousSteps = priorOutput && Array.isArray(priorOutput.steps) ? priorOutput.steps : [];
+
   const failClaimedStep = async (
     stepId: string,
     message: string,
@@ -101,9 +106,7 @@ export async function executeWorkflowContinuation(
     const status = outcomeUnknown ? "OUTCOME_UNKNOWN" : "FAILED";
     const output = {
       executionMode: "LIVE",
-      steps: Array.isArray((run.output as { steps?: unknown } | null)?.steps)
-        ? (run.output as { steps: unknown[] }).steps
-        : [],
+      steps: previousSteps,
       message: "Workflow execution stopped after a failed step.",
     } as Prisma.InputJsonValue;
 
@@ -213,9 +216,6 @@ export async function executeWorkflowContinuation(
         : (result ?? {}) as Prisma.InputJsonValue);
 
     const nextNode = resolveNextExecutionNode(definition, node, executionContext);
-    const previousSteps = Array.isArray((run.output as { steps?: unknown } | null)?.steps)
-      ? (run.output as { steps: unknown[] }).steps
-      : [];
     const finishedAt = new Date();
     const output = {
       executionMode: "LIVE",
