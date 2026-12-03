@@ -6,7 +6,11 @@ function createDatabase(queryResults: unknown[], executeResults: number[] = [1, 
   for (const result of queryResults) queryRaw.mockResolvedValueOnce(result);
   const executeRaw = vi.fn();
   for (const result of executeResults) executeRaw.mockResolvedValueOnce(result);
-  const transaction = { $queryRaw: queryRaw, $executeRaw: executeRaw };
+  const transaction = {
+    $queryRaw: queryRaw,
+    $executeRaw: executeRaw,
+    billingSubscription: { findUnique: vi.fn().mockResolvedValue(null) },
+  };
   const database = {
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
   };
@@ -33,7 +37,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-moved",
       leaseToken: "lease-moved",
-      concurrencyLimit: 3,
       now,
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
@@ -62,7 +65,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-1",
       leaseToken: "lease-1",
-      concurrencyLimit: 3,
       now,
     })).rejects.toThrow("Continuation state changed while acquiring the run lease.");
 
@@ -92,7 +94,6 @@ describe("claimWorkflowContinuation", () => {
     const result = await claimWorkflowContinuation(database as never, {
       continuationId: "continuation-1",
       leaseToken: "lease-1",
-      concurrencyLimit: 3,
       now,
     });
 
@@ -129,7 +130,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-1",
       leaseToken: "lease-duplicate",
-      concurrencyLimit: 3,
       now,
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
     expect(executeRaw).not.toHaveBeenCalled();
@@ -154,7 +154,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-1",
       leaseToken: "lease-1",
-      concurrencyLimit: 3,
       now,
     })).resolves.toEqual({ claimed: false, reason: "capacity" });
     expect(executeRaw).not.toHaveBeenCalled();
@@ -178,7 +177,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-1",
       leaseToken: "lease-1",
-      concurrencyLimit: 3,
       now,
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
@@ -208,7 +206,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-1",
       leaseToken: "lease-1",
-      concurrencyLimit: 3,
       now,
     })).rejects.toThrow("inactive workflow cancellation could not be persisted atomically");
 
@@ -233,7 +230,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-1",
       leaseToken: "lease-1",
-      concurrencyLimit: 3,
       now,
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
@@ -262,7 +258,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-old",
       leaseToken: "lease-1",
-      concurrencyLimit: 3,
       now,
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
@@ -292,7 +287,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-old",
       leaseToken: "lease-1",
-      concurrencyLimit: 3,
       now,
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
@@ -320,7 +314,6 @@ describe("claimWorkflowContinuation", () => {
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-detached",
       leaseToken: "lease-detached",
-      concurrencyLimit: 3,
       now,
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
@@ -330,13 +323,31 @@ describe("claimWorkflowContinuation", () => {
     expect(executeRaw.mock.calls[1][0]).toContain('"completedAt"');
   });
 
-  it("rejects an invalid workspace concurrency limit", async () => {
-    const { database } = createDatabase([]);
+  it("applies the downgraded free-plan concurrency limit inside the workspace lock", async () => {
+    const { database, queryRaw, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: "node-2",
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "ACTIVE",
+      }],
+      [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
+      [{ count: 1 }],
+    ]);
+    const transaction = (database.$transaction as ReturnType<typeof vi.fn>).mock.calls[0];
+    void transaction;
+
     await expect(claimWorkflowContinuation(database as never, {
       continuationId: "continuation-1",
-      leaseToken: "lease-1",
-      concurrencyLimit: 0,
-    })).rejects.toThrow("positive integer");
-    expect(database.$transaction).not.toHaveBeenCalled();
+      leaseToken: "lease-after-downgrade",
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "capacity" });
+
+    expect(queryRaw.mock.calls[1][0].join("")).toContain("pg_advisory_xact_lock");
+    expect(executeRaw).not.toHaveBeenCalled();
   });
 });
