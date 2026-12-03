@@ -247,3 +247,16 @@ The next worker design must resolve all of the following before implementation:
 The existing graph validator rejects cycles and multiple incoming edges, and supports one condition node with true/false branches. This makes a deterministic per-run/per-step continuation key reasonable for the current graph model, but it does not replace consumer-side validation.
 
 **Implementation decision:** do not add a dispatcher or change the production worker until the run-state transition, continuation lifecycle, and PGMQ transaction boundary are represented in tests. The current BullMQ worker remains the production execution path.
+
+### Fourth-pass implementation: atomic checkpoint state transitions (2026-12-03)
+
+Added opt-in state transitions to `persistRunStepCheckpoint`:
+
+- `yieldRunToQueue` can atomically move a run from `RUNNING` back to `QUEUED`, clear its lease and heartbeat, persist the next cursor/context, and create its continuation intent in the same transaction.
+- `completeRun` can atomically move a run to `SUCCEEDED` at a terminal checkpoint, persist its final output, and clear its lease/heartbeat in the same transaction.
+- Invalid combinations are rejected before opening a database transaction: a yielded run must have a non-terminal next node and a continuation intent; a completed run must have no next node; a run cannot be yielded and completed together.
+- Added focused tests for atomic yield, atomic terminal completion, and rejection of an invalid yield request.
+
+The existing BullMQ worker deliberately does **not** enable either option. It continues its current inline execution path and retains responsibility for its existing final status update. No live behavior changes until the separate one-node consumer is implemented and validated.
+
+The next implementation unit remains the continuation lifecycle: durable claim token/expiry, dispatch/ack state, duplicate-message fencing, and a transaction that reacquires workspace concurrency before changing a queued run back to `RUNNING`. The current continuation table does not yet contain those lifecycle fields, and PGMQ is not connected.
