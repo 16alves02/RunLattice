@@ -133,3 +133,106 @@ describe("persistRunStepCheckpoint", () => {
     expect(runUpdate).not.toHaveBeenCalled();
     expect(continuationCreate).not.toHaveBeenCalled();
   });
+
+  it("atomically yields the run and releases its lease with the continuation intent", async () => {
+    const runUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const continuationCreate = vi.fn().mockResolvedValue({});
+    const transaction = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "run-1" }]),
+      workflowRunStep: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      workflowRun: { updateMany: runUpdate },
+      workflowRunContinuation: { create: continuationCreate },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+    const finishedAt = new Date("2026-12-03T10:00:00.000Z");
+
+    await expect(persistRunStepCheckpoint(database as never, {
+      runId: "run-1",
+      leaseToken: "lease-1",
+      stepId: "step-1",
+      nextNodeId: "node-2",
+      executionContext: { steps: { "node-1": { ok: true } } },
+      stepResult: { ok: true },
+      output: { executionMode: "LIVE", steps: [] },
+      finishedAt,
+      enqueueContinuation: true,
+      yieldRunToQueue: true,
+    })).resolves.toBe(true);
+
+    expect(runUpdate).toHaveBeenCalledWith({
+      where: { id: "run-1", status: "RUNNING", leaseToken: "lease-1" },
+      data: {
+        currentNodeId: "node-2",
+        executionContext: { steps: { "node-1": { ok: true } } },
+        output: { executionMode: "LIVE", steps: [] },
+        heartbeatAt: null,
+        status: "QUEUED",
+        leaseToken: null,
+      },
+    });
+    expect(continuationCreate).toHaveBeenCalledOnce();
+  });
+
+  it("atomically marks the run successful at a terminal checkpoint", async () => {
+    const runUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const continuationCreate = vi.fn();
+    const transaction = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "run-1" }]),
+      workflowRunStep: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      workflowRun: { updateMany: runUpdate },
+      workflowRunContinuation: { create: continuationCreate },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+    const finishedAt = new Date("2026-12-03T10:05:00.000Z");
+
+    await expect(persistRunStepCheckpoint(database as never, {
+      runId: "run-1",
+      leaseToken: "lease-1",
+      stepId: "step-final",
+      nextNodeId: null,
+      executionContext: { steps: { "node-final": { ok: true } } },
+      stepResult: { ok: true },
+      output: { executionMode: "LIVE", steps: [], message: "Workflow actions completed successfully." },
+      finishedAt,
+      completeRun: true,
+    })).resolves.toBe(true);
+
+    expect(runUpdate).toHaveBeenCalledWith({
+      where: { id: "run-1", status: "RUNNING", leaseToken: "lease-1" },
+      data: {
+        currentNodeId: null,
+        executionContext: { steps: { "node-final": { ok: true } } },
+        output: { executionMode: "LIVE", steps: [], message: "Workflow actions completed successfully." },
+        heartbeatAt: null,
+        status: "SUCCEEDED",
+        finishedAt,
+        error: null,
+        leaseToken: null,
+      },
+    });
+    expect(continuationCreate).not.toHaveBeenCalled();
+  });
+
+  it("rejects yielding a run without a non-terminal continuation", async () => {
+    const transaction = {
+      $queryRaw: vi.fn(),
+      workflowRunStep: { updateMany: vi.fn() },
+      workflowRun: { updateMany: vi.fn() },
+      workflowRunContinuation: { create: vi.fn() },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+
+    await expect(persistRunStepCheckpoint(database as never, {
+      runId: "run-1",
+      leaseToken: "lease-1",
+      stepId: "step-1",
+      nextNodeId: null,
+      executionContext: { steps: {} },
+      stepResult: {},
+      output: {},
+      enqueueContinuation: true,
+      yieldRunToQueue: true,
+    })).rejects.toThrow("A yielded run requires a persisted continuation for a non-terminal next node.");
+
+    expect(database.$transaction).not.toHaveBeenCalled();
+  });
