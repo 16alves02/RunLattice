@@ -40,7 +40,7 @@ export async function GET(request: Request) {
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
     const created = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
-      await transaction.slackOAuthState.deleteMany({ where: { expiresAt: { lt: now } } });
+      await transaction.slackOAuthState.deleteMany({ where: { organizationId: access.context.organizationId, expiresAt: { lt: now } } });
       const pendingStates = await transaction.slackOAuthState.count({
         where: { userId: access.context.userId, organizationId: access.context.organizationId, consumedAt: null, expiresAt: { gt: now } },
       });
