@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { claimWorkflowContinuation } from "@/lib/continuation-claim";
+import { refreshWorkflowContinuationHeartbeat } from "@/lib/continuation-heartbeat";
 import { createRunStepIfLeaseOwned } from "@/lib/run-lease";
 import { persistRunStepCheckpoint } from "@/lib/run-checkpoint";
 import { evaluateCondition } from "@/lib/condition";
@@ -114,6 +115,26 @@ export async function executeWorkflowContinuation(
     || run.workflow.organizationId !== claim.organizationId) {
     throw new Error("The claimed workflow run could not be loaded consistently.");
   }
+
+  const heartbeatTimer = setInterval(() => {
+    void refreshWorkflowContinuationHeartbeat(database, {
+      runId: run.id,
+      continuationId: input.continuationId,
+      leaseToken: input.leaseToken,
+    }).then((refreshed) => {
+      if (!refreshed) {
+        console.warn("[worker] PGMQ continuation heartbeat skipped because the run lease is no longer owned:", {
+          continuationId: input.continuationId,
+        });
+      }
+    }).catch((error: unknown) => {
+      console.error("[worker] Unable to refresh PGMQ continuation heartbeat:", {
+        continuationId: input.continuationId,
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    });
+  }, 20_000);
+  heartbeatTimer.unref();
 
   const priorOutput = run.output && typeof run.output === "object" && !Array.isArray(run.output)
     ? run.output
@@ -325,5 +346,7 @@ export async function executeWorkflowContinuation(
       }
     });
     return { status: "failed", runId: run.id, outcomeUnknown: false };
+  } finally {
+    clearInterval(heartbeatTimer);
   }
 }
