@@ -18,7 +18,7 @@ import { resolveNextExecutionNode, validateExecutableWorkflow } from "../src/lib
 import { evaluateCondition } from "../src/lib/condition";
 import { workflowDefinitionSchema, createIntegrationConnectionSchema } from "../src/lib/validation";
 import type { DiscordActionConfig, SlackActionConfig, GmailActionConfig, GoogleSheetsAppendConfig, GoogleSheetsReadConfig, HttpActionConfig, WorkflowDefinition } from "../src/lib/types";
-import { ActionOutcomeUnknownError, isWithinAllowedHttpsBase, requestPublicHttps } from "../src/lib/safe-http";
+import { ActionOutcomeUnknownError, isAmbiguousSideEffectStatus, isWithinAllowedHttpsBase, requestPublicHttps } from "../src/lib/safe-http";
 import { extractJsonResponseValue, toPersistableHttpActionResult } from "../src/lib/http-response";
 import { getScheduleQueue, syncWorkflowSchedule } from "../src/lib/schedule";
 import { isIntegrationActionAvailable } from "../src/lib/integrations";
@@ -131,6 +131,9 @@ async function executeDiscordAction(config: DiscordActionConfig, organizationId:
     throw new Error("Discord returned a redirect, which is blocked for security.");
   }
   if (!response.ok) {
+    if (isAmbiguousSideEffectStatus(response.status)) {
+      throw new ActionOutcomeUnknownError(`Discord returned HTTP ${response.status}; message delivery may be unknown. RunLattice will not automatically resend it.`);
+    }
     throw new Error(`Discord rejected the message with HTTP ${response.status}.`);
   }
 
@@ -309,7 +312,12 @@ async function executeSlackAction(config: SlackActionConfig, organizationId: str
   } catch {
     throw new ActionOutcomeUnknownError("Slack did not respond within the 15-second send timeout; message delivery may be unknown. RunLattice will not automatically resend it.");
   }
-  if (!response.ok) throw new Error(`Slack rejected the message with HTTP ${response.status}.`);
+  if (!response.ok) {
+    if (isAmbiguousSideEffectStatus(response.status)) {
+      throw new ActionOutcomeUnknownError(`Slack returned HTTP ${response.status}; message delivery may be unknown. RunLattice will not automatically resend it.`);
+    }
+    throw new Error(`Slack rejected the message with HTTP ${response.status}.`);
+  }
   let result: unknown;
   try {
     result = await response.json();
@@ -342,7 +350,12 @@ async function executeGmailAction(config: GmailActionConfig, organizationId: str
   } catch {
     throw new ActionOutcomeUnknownError("Gmail did not respond within the 15-second send timeout; the email delivery outcome may be unknown.");
   }
-  if (!response.ok) throw new Error(`Gmail rejected the email with HTTP ${response.status}. Reconnect the account if Google reports an authorization error.`);
+  if (!response.ok) {
+    if (isAmbiguousSideEffectStatus(response.status)) {
+      throw new ActionOutcomeUnknownError(`Gmail returned HTTP ${response.status}; email delivery may be unknown. RunLattice will not automatically resend it.`);
+    }
+    throw new Error(`Gmail rejected the email with HTTP ${response.status}. Reconnect the account if Google reports an authorization error.`);
+  }
   return { httpStatus: response.status };
 }
 
@@ -383,7 +396,12 @@ async function executeGoogleSheetsAppend(config: GoogleSheetsAppendConfig, organ
   } catch {
     throw new ActionOutcomeUnknownError("Google Sheets did not respond within the 15-second append timeout; rows may have been added. RunLattice will not automatically retry this operation.");
   }
-  if (!response.ok) throw new Error(`Google Sheets rejected the append request with HTTP ${response.status}.`);
+  if (!response.ok) {
+    if (isAmbiguousSideEffectStatus(response.status)) {
+      throw new ActionOutcomeUnknownError(`Google Sheets returned HTTP ${response.status}; rows may have been added. RunLattice will not automatically retry this operation.`);
+    }
+    throw new Error(`Google Sheets rejected the append request with HTTP ${response.status}.`);
+  }
   try {
     const payload = await readGoogleSheetsJsonResponse(response);
     return parseGoogleSheetsAppendResponse(payload);
@@ -448,6 +466,9 @@ async function executeHttpAction(config: HttpActionConfig, organizationId: strin
   }
 
   if (response.status < 200 || response.status >= 300) {
+    if (config.method !== "GET" && isAmbiguousSideEffectStatus(response.status)) {
+      throw new ActionOutcomeUnknownError(`The external API returned HTTP ${response.status}; the write outcome may be unknown. RunLattice will not automatically retry it.`);
+    }
     throw new Error(`The external API returned HTTP ${response.status}.`);
   }
   if (config.responsePath?.trim()) {
