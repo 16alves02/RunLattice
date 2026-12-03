@@ -324,6 +324,17 @@ async function executeSlackAction(config: SlackActionConfig, organizationId: str
   } catch {
     throw new ActionOutcomeUnknownError("Slack accepted the HTTP request but returned an unreadable response; message delivery may be unknown.");
   }
+  if (result && typeof result === "object" && "ok" in result && result.ok === false
+    && "error" in result && typeof result.error === "string"
+    && ["internal_error", "fatal_error", "service_unavailable", "request_timeout"].includes(result.error)) {
+    throw new ActionOutcomeUnknownError(`Slack reported ${result.error}; message delivery may be unknown. RunLattice will not automatically resend it.`);
+  }
+  if (result && typeof result === "object" && "ok" in result && result.ok === true) {
+    try { return parseSlackMessageResponse(result); }
+    catch {
+      throw new ActionOutcomeUnknownError("Slack reported success but returned an invalid message confirmation; delivery outcome may be unknown.");
+    }
+  }
   return parseSlackMessageResponse(result);
 }
 
