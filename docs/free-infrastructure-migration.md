@@ -269,6 +269,7 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 - Added `claimWorkflowContinuation`. It obtains the workspace advisory lock before row locks (matching the current worker's admission lock order), verifies the run is queued and the workflow is active, checks that the continuation node matches the persisted cursor, enforces workspace concurrency, and atomically transitions the run to `RUNNING` and the continuation to `CLAIMED`.
 - Duplicate, stale, mismatched, or already-claimed messages are rejected without acquiring a run lease. A full workspace returns a capacity result without consuming the continuation.
 - Extended `persistRunStepCheckpoint` so a caller can complete its claimed continuation in the same transaction as the step checkpoint. A missing or mismatched claim causes the whole checkpoint transaction to roll back.
+- Stale-run recovery now marks any still-claimed continuation as `FAILED` in the same transaction that fails the abandoned run; interrupted external action steps remain `OUTCOME_UNKNOWN` and are never replayed.
 - Added focused unit tests for successful claims, duplicate-message rejection, concurrency admission, invalid limits, and atomic continuation completion.
 
 #### Remaining lifecycle work and safety limits
