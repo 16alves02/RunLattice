@@ -3,6 +3,8 @@ import Stripe from "stripe";
 import { randomUUID } from "node:crypto";
 import { POST } from "../../src/app/api/billing/webhook/route";
 import { prisma } from "../../src/lib/prisma";
+import { getStripe } from "../../src/lib/stripe";
+import { resolveEntitledPlan } from "../../src/lib/billing-core";
 
 const stripe = new Stripe("sk_test_runlattice_integration_key");
 const webhookSecret = "whsec_runlattice_subscription_sync_test";
@@ -15,7 +17,8 @@ function subscriptionEvent(input: {
   priceId: string;
   interval: "month" | "year";
   createdAt?: number;
-  status?: "active" | "trialing";
+  status?: "active" | "trialing" | "past_due" | "canceled";
+  eventType?: "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted";
 }) {
   const now = Math.floor(Date.now() / 1000);
   return JSON.stringify({
@@ -51,11 +54,15 @@ function subscriptionEvent(input: {
     livemode: false,
     pending_webhooks: 1,
     request: { id: null, idempotency_key: null },
-    type: "customer.subscription.created",
+    type: input.eventType ?? "customer.subscription.created",
   });
 }
 
+let currentSubscriptionSnapshot: Stripe.Subscription | undefined;
+
 async function deliver(payload: string) {
+  const parsed = JSON.parse(payload) as { data: { object: Stripe.Subscription } };
+  currentSubscriptionSnapshot = parsed.data.object;
   const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: webhookSecret });
   return POST(new Request("http://localhost/api/billing/webhook", {
     method: "POST",
@@ -73,9 +80,16 @@ describe("Stripe subscription synchronization", () => {
     process.env.STRIPE_WEBHOOK_SECRET = webhookSecret;
     process.env.STRIPE_PRICE_PRO_MONTHLY = "price_test_pro_month";
     process.env.STRIPE_PRICE_PRO_ANNUAL = "price_test_pro_year";
+    vi.spyOn(getStripe().subscriptions, "retrieve").mockImplementation(async (id) => {
+      if (!currentSubscriptionSnapshot || currentSubscriptionSnapshot.id !== id) {
+        throw new Error("No matching mocked current Stripe subscription snapshot.");
+      }
+      return currentSubscriptionSnapshot;
+    });
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     if (unconfiguredPriceEventId) {
       await prisma.stripeEvent.deleteMany({ where: { id: unconfiguredPriceEventId } });
       unconfiguredPriceEventId = undefined;
@@ -180,6 +194,52 @@ describe("Stripe subscription synchronization", () => {
     expect(stored?.stripePriceId).toBe("price_test_pro_year");
     expect(stored?.billingInterval).toBe("year");
     expect(stored?.stripeEventCreatedAt?.getTime()).toBe(newerCreatedAt * 1000);
+  });
+
+  it("removes paid entitlement after Stripe confirms a final cancellation", async () => {
+    organizationId = randomUUID();
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Canceled subscription test", slug: `billing-canceled-${organizationId}` },
+    });
+
+    const response = await deliver(subscriptionEvent({
+      eventId: `evt_canceled_${randomUUID()}`,
+      subscriptionId: `sub_canceled_${randomUUID()}`,
+      customerId: `cus_canceled_${randomUUID()}`,
+      organizationId,
+      priceId: "price_test_pro_month",
+      interval: "month",
+      status: "canceled",
+      eventType: "customer.subscription.deleted",
+    }));
+    expect(response.status).toBe(200);
+
+    const stored = await prisma.billingSubscription.findUniqueOrThrow({ where: { organizationId } });
+    expect(stored.status).toBe("canceled");
+    expect(resolveEntitledPlan(stored, new Date())).toBe("free");
+  });
+
+  it("preserves paid entitlement during an unexpired past-due grace period", async () => {
+    organizationId = randomUUID();
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Past due subscription test", slug: `billing-past-due-${organizationId}` },
+    });
+
+    const response = await deliver(subscriptionEvent({
+      eventId: `evt_past_due_${randomUUID()}`,
+      subscriptionId: `sub_past_due_${randomUUID()}`,
+      customerId: `cus_past_due_${randomUUID()}`,
+      organizationId,
+      priceId: "price_test_pro_month",
+      interval: "month",
+      status: "past_due",
+      eventType: "customer.subscription.updated",
+    }));
+    expect(response.status).toBe(200);
+
+    const stored = await prisma.billingSubscription.findUniqueOrThrow({ where: { organizationId } });
+    expect(stored.status).toBe("past_due");
+    expect(resolveEntitledPlan(stored, new Date())).toBe("pro");
   });
 
   it("does not grant a paid plan from metadata when the Stripe Price ID is unconfigured", async () => {
