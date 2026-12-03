@@ -10,12 +10,17 @@ export function getBillingPeriodStart(now = new Date()) {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 }
 
+export function getBillingPeriodEnd(now = new Date()) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+}
+
 export async function getWorkspaceEntitlements(organizationId: string, now = new Date()) {
   const periodStart = getBillingPeriodStart(now);
+  const periodEnd = getBillingPeriodEnd(now);
   const [subscription, activeWorkflows, monthlyRuns, members, integrations, aiUsage] = await Promise.all([
     prisma.billingSubscription.findUnique({ where: { organizationId } }),
     prisma.workflow.count({ where: { organizationId, status: "ACTIVE" } }),
-    prisma.workflowRun.count({ where: { workflow: { organizationId }, createdAt: { gte: periodStart } } }),
+    prisma.workflowRun.count({ where: { workflow: { organizationId }, createdAt: { gte: periodStart, lt: periodEnd } } }),
     prisma.member.count({ where: { organizationId } }),
     prisma.integrationConnection.count({ where: { organizationId } }),
     prisma.aiWorkspaceUsage.findUnique({
