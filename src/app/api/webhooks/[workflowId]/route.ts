@@ -66,6 +66,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     const quota = await createQuotaBoundWorkflowRun({
       organizationId: workflow.organizationId,
+      workflowId: workflow.id,
       create: async (transaction) => {
         await transaction.webhookDelivery.create({ data: { workflowId: workflow.id, deliveryId } });
         return transaction.workflowRun.create({
@@ -81,7 +82,10 @@ export async function POST(request: Request, context: RouteContext) {
     });
     if (!quota.allowed) {
       return NextResponse.json({
-        error: "This workspace has reached its monthly run limit.",
+        error: quota.reason === "active_workflow_limit"
+          ? "This workflow is outside the active workflow allowance for the current plan."
+          : "This workspace has reached its monthly run limit.",
+        quota: quota.reason,
         usage: { used: quota.used, limit: quota.limit },
       }, { status: 402 });
     }
