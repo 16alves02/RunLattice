@@ -909,8 +909,28 @@ async function pollPgmqContinuations() {
   if (!pgmqReady || pgmqPollRunning) return;
   pgmqPollRunning = true;
   try {
+    const unseeded = await prisma.$queryRaw<Array<{ count: number }>>`
+      SELECT COUNT(*)::int AS "count"
+      FROM "WorkflowRun" r
+      WHERE r."status" = 'QUEUED'
+        AND (
+          r."currentNodeId" IS NULL
+          OR NOT EXISTS (
+            SELECT 1
+            FROM "WorkflowRunContinuation" c
+            WHERE c."runId" = r."id"
+              AND c."nodeId" = r."currentNodeId"
+              AND c."status" IN ('PENDING', 'DISPATCHED')
+          )
+        )
+    `;
+    if ((unseeded[0]?.count ?? 0) > 0) {
+      throw new Error("A queued run has no matching continuation. Confirm the Web and Worker provider flags and reconcile the run before continuing.");
+    }
     await dispatchPgmqContinuations();
     await consumePgmqContinuations();
+  } catch (error) {
+    console.error("[worker] PGMQ poll safety check failed:", error instanceof Error ? error.message : "Unknown error");
   } finally {
     pgmqPollRunning = false;
   }
