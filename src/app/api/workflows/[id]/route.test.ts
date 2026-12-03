@@ -80,8 +80,12 @@ describe("DELETE /api/workflows/[id]", () => {
       select: { id: true },
     });
     expect(syncWorkflowSchedule).toHaveBeenCalledOnce();
-    expect(deleteMany).toHaveBeenCalledWith({
+    expect(workflowUpdateMany).toHaveBeenCalledWith({
       where: { id: "workflow-owned", organizationId: "workspace-owner" },
+      data: { status: "PAUSED" },
+    });
+    expect(deleteMany).toHaveBeenCalledWith({
+      where: { id: "workflow-owned", organizationId: "workspace-owner", status: "PAUSED" },
     });
   });
   it("keeps the workflow paused and preserves run history while queued or running executions exist", async () => {
