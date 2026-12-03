@@ -196,10 +196,11 @@ describe("Stripe subscription synchronization", () => {
     });
 
     const customerId = `cus_${randomUUID()}`;
+    const subscriptionId = `sub_plan_change_${randomUUID()}`;
     const monthlyEventId = `evt_monthly_${randomUUID()}`;
     const monthlyResponse = await deliver(subscriptionEvent({
       eventId: monthlyEventId,
-      subscriptionId: `sub_monthly_${randomUUID()}`,
+      subscriptionId,
       customerId,
       organizationId,
       priceId: "price_test_pro_month",
@@ -213,7 +214,7 @@ describe("Stripe subscription synchronization", () => {
     const annualEventId = `evt_annual_${randomUUID()}`;
     const annualResponse = await deliver(subscriptionEvent({
       eventId: annualEventId,
-      subscriptionId: `sub_annual_${randomUUID()}`,
+      subscriptionId,
       customerId,
       organizationId,
       priceId: "price_test_pro_year",
