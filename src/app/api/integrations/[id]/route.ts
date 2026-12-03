@@ -16,7 +16,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   try {
     const connection = await prisma.integrationConnection.findFirst({
       where: { id, organizationId: access.context.organizationId },
-      select: { id: true, provider: true, credentialsCiphertext: true },
+      select: { id: true, provider: true, name: true, credentialsCiphertext: true },
     });
     if (!connection) return NextResponse.json({ error: "Integration connection not found." }, { status: 404 });
 
@@ -24,12 +24,20 @@ export async function DELETE(request: Request, context: RouteContext) {
       const googleResult = await prisma.$transaction(async (transaction) => {
         // Serialize revocation with OAuth reconnects, which use the workspace lock.
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+        const identityLockKey = `google-account:${connection.name}`;
+        await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
         const current = await transaction.integrationConnection.findFirst({
           where: { id, organizationId: access.context.organizationId, provider: "google" },
           select: { id: true, credentialsCiphertext: true },
         });
         if (!current) return { ok: false as const, status: 404, error: "Integration connection not found." };
+        const sharedConnections = await transaction.integrationConnection.count({ where: { provider: "google", name: connection.name, id: { not: current.id } } });
+        if (sharedConnections > 0) {
+          const deleted = await transaction.integrationConnection.deleteMany({ where: { id: current.id, organizationId: access.context.organizationId, provider: "google" } });
+          if (deleted.count !== 1) return { ok: false as const, status: 409, error: "The shared Google connection changed while it was being removed." };
+          return { ok: true as const, shared: true as const };
+        }
 
         let refreshToken: string;
         try {
@@ -63,19 +71,27 @@ export async function DELETE(request: Request, context: RouteContext) {
       }, { maxWait: 10_000, timeout: 15_000 });
 
       if (!googleResult.ok) return NextResponse.json({ error: googleResult.error }, { status: googleResult.status });
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ success: true, remoteAuthorizationRetained: "shared" in googleResult && googleResult.shared });
     }
 
     if (connection.provider === "slack") {
       const slackResult = await prisma.$transaction(async (transaction) => {
-        // Match OAuth reconnect lock order: workspace first, then connection.
+        // Match OAuth reconnect lock order: workspace, provider identity, then connection.
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+        const identityLockKey = `slack-installation:${connection.name}`;
+        await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
         const current = await transaction.integrationConnection.findFirst({
           where: { id, organizationId: access.context.organizationId, provider: "slack" },
           select: { id: true, credentialsCiphertext: true },
         });
         if (!current) return { ok: false as const, status: 404, error: "Integration connection not found." };
+        const sharedConnections = await transaction.integrationConnection.count({ where: { provider: "slack", name: connection.name, id: { not: current.id } } });
+        if (sharedConnections > 0) {
+          const deleted = await transaction.integrationConnection.deleteMany({ where: { id: current.id, organizationId: access.context.organizationId, provider: "slack" } });
+          if (deleted.count !== 1) return { ok: false as const, status: 409, error: "The shared Slack connection changed while it was being removed." };
+          return { ok: true as const, shared: true as const };
+        }
 
         let credentials: unknown;
         try {
@@ -134,7 +150,7 @@ export async function DELETE(request: Request, context: RouteContext) {
       }, { maxWait: 10_000, timeout: 30_000 });
 
       if (!slackResult.ok) return NextResponse.json({ error: slackResult.error }, { status: slackResult.status });
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ success: true, remoteAuthorizationRetained: "shared" in slackResult && slackResult.shared });
     }
 
     const result = await prisma.integrationConnection.deleteMany({
