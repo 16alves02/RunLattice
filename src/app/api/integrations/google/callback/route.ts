@@ -114,6 +114,18 @@ export async function GET(request: Request) {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${oauthState.organizationId}, 0))`;
       const identityLockKey = `google-account:${email}`;
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
+      const verifiedAgain = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+        headers: { authorization: `Bearer ${tokenData.access_token}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!verifiedAgain.ok) throw new Error("Google authorization was revoked before the connection could be saved.");
+      const verifiedProfile: unknown = await verifiedAgain.json();
+      if (!verifiedProfile || typeof verifiedProfile !== "object" || !("email" in verifiedProfile)
+        || typeof verifiedProfile.email !== "string" || verifiedProfile.email.trim().toLowerCase() !== email
+        || !("email_verified" in verifiedProfile) || verifiedProfile.email_verified !== true) {
+        throw new Error("Google account identity changed before the connection could be saved.");
+      }
       const existing = await transaction.integrationConnection.findFirst({
         where: { organizationId: oauthState.organizationId, provider: "google", name: email },
         select: { id: true, credentialsCiphertext: true },
@@ -171,7 +183,7 @@ export async function GET(request: Request) {
         });
       }
       return true;
-    });
+    }, { maxWait: 10_000, timeout: 20_000 });
     if (!saved) return redirectToIntegrations("error", "connection_limit_reached");
     return redirectToIntegrations("connected");
   } catch {
