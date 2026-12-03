@@ -88,7 +88,7 @@ export const auth = betterAuth({
       await sendTransactionalEmail({
         to: email,
         subject: `Invitation to join ${organizationRecord.name} on RunLattice`,
-        text: ` ${inviter.user.name} invited you to join the workspace "${organizationRecord.name}" on RunLattice.\\n\\nAccept the invitation: ${invitationUrl.toString()}\\n\\nThis invitation expires in 7 days. If you were not expecting this invitation, you can ignore this email.`,
+        text: ` ${inviter.user.name} invited you to join the workspace "${organizationRecord.name}" on RunLattice.\n\nAccept the invitation: ${invitationUrl.toString()}\n\nThis invitation expires in 7 days. If you were not expecting this invitation, you can ignore this email.`,
       });
     },
     membershipLimit: async (_user, organizationRecord) => {
