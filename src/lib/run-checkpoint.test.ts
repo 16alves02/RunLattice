@@ -300,7 +300,7 @@ describe("persistRunStepCheckpoint", () => {
         status: "CLAIMED",
         claimToken: "lease-1",
       },
-      data: { status: "COMPLETED", completedAt: finishedAt },
+      data: { status: "COMPLETED", completedAt: finishedAt, claimToken: null },
     });
   });
 
