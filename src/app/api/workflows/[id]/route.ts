@@ -9,7 +9,6 @@ import { syncWorkflowSchedule } from "@/lib/schedule";
 import type { WorkflowDefinition } from "@/lib/types";
 import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 import { PLAN_LIMITS, resolveEntitledPlan } from "@/lib/billing-core";
-import { getWorkspaceEntitlements } from "@/lib/billing";
 import { readBoundedJsonRequest } from "@/lib/read-bounded-body";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -20,8 +19,6 @@ export async function GET(request: Request, context: RouteContext) {
 
   const { id } = await context.params;
   try {
-    const entitlements = await getWorkspaceEntitlements(access.context.organizationId);
-    const historyStart = new Date(Date.now() - entitlements.limits.historyDays * 24 * 60 * 60 * 1000);
     const workflow = await prisma.workflow.findFirst({
       where: { id, organizationId: access.context.organizationId },
       select: {
