@@ -267,7 +267,10 @@ async function getSlackAccessToken(connectionId: string, organizationId: string)
       || !("access_token" in refreshed) || typeof refreshed.access_token !== "string" || !refreshed.access_token
       || !("expires_in" in refreshed) || typeof refreshed.expires_in !== "number"
       || refreshed.expires_in < 60 || refreshed.expires_in > 86_400
-      || !("refresh_token" in refreshed) || typeof refreshed.refresh_token !== "string" || !refreshed.refresh_token) {
+      || !("refresh_token" in refreshed) || typeof refreshed.refresh_token !== "string" || !refreshed.refresh_token
+      || !("token_type" in refreshed) || refreshed.token_type !== "bot"
+      || !("scope" in refreshed) || typeof refreshed.scope !== "string"
+      || !refreshed.scope.split(",").map((scope) => scope.trim()).includes("chat:write")) {
       throw new Error("Slack returned an invalid rotated access token.");
     }
 
@@ -276,6 +279,7 @@ async function getSlackAccessToken(connectionId: string, organizationId: string)
       accessToken: refreshed.access_token,
       refreshToken: refreshed.refresh_token,
       expiresAt: new Date(Date.now() + refreshed.expires_in * 1000).toISOString(),
+      scope: refreshed.scope,
     };
     const updated = await transaction.integrationConnection.updateMany({
       where: { id: connection.id, organizationId, provider: "slack" },
