@@ -14,6 +14,11 @@ export class ActionOutcomeUnknownError extends Error {
   }
 }
 
+/** A timed-out or server-error write may have completed remotely despite its response. */
+export function isAmbiguousSideEffectStatus(status: number): boolean {
+  return status === 408 || status >= 500;
+}
+
 export type ResolvedPublicAddress = { address: string; family: 4 | 6 };
 
 function ipv4ToNumber(address: string): number | null {
@@ -234,7 +239,9 @@ export async function requestPublicHttps(input: SafeHttpRequest): Promise<SafeHt
       const status = response.statusCode ?? 0;
       if (status >= 300 && status < 400) {
         response.destroy();
-        finishReject(new Error("HTTP action redirects are blocked for security."));
+        finishReject(input.method === "GET"
+          ? new Error("HTTP action redirects are blocked for security.")
+          : new ActionOutcomeUnknownError("The external API redirected a write request; the operation may already have completed."));
         return;
       }
       const chunks: Buffer[] = [];
