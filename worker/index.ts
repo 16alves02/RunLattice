@@ -8,6 +8,9 @@ import { createRunStepIfLeaseOwned } from "../src/lib/run-lease";
 import { persistRunStepCheckpoint } from "../src/lib/run-checkpoint";
 import { dispatchPendingWorkflowRuns } from "../src/lib/outbox";
 import { createInitialWorkflowExecutionState } from "../src/lib/initial-continuation";
+import { dispatchPendingWorkflowContinuations } from "../src/lib/continuation-dispatch";
+import { consumeWorkflowContinuationBatch } from "../src/lib/continuation-consumer";
+import { executeWorkflowContinuation } from "../src/lib/continuation-executor";
 import { createQuotaBoundWorkflowRun } from "../src/lib/run-quota";
 import { PLAN_LIMITS, resolveEntitledPlan } from "../src/lib/billing-core";
 import { renderInputTemplate } from "../src/lib/template";
@@ -468,6 +471,8 @@ async function executeAction(node: WorkflowDefinition["nodes"][number], organiza
 }
 
 const dispatchQueue = new Queue<WorkflowJob>("workflow-runs", { connection });
+const pgmqExecutionEnabled = process.env.RUNLATTICE_EXECUTION_PROVIDER === "pgmq";
+let pgmqReady = !pgmqExecutionEnabled;
 
 // BullMQ remains the active provider; its adapter is tested independently.
 const workflowRunPublisher = createBullMqWorkflowRunPublisher(dispatchQueue);
@@ -559,7 +564,7 @@ const scheduleSyncTimer = setInterval(() => {
 scheduleSyncTimer.unref();
 
 
-const worker = new Worker<WorkflowJob>("workflow-runs", async (job: Job<WorkflowJob>) => {
+const worker = pgmqExecutionEnabled ? null : new Worker<WorkflowJob>("workflow-runs", async (job: Job<WorkflowJob>) => {
   const { runId, workflowId } = job.data;
   const run = await prisma.workflowRun.findUnique({ where: { id: runId } });
   if (!run || run.workflowId !== workflowId) {
@@ -786,11 +791,12 @@ const worker = new Worker<WorkflowJob>("workflow-runs", async (job: Job<Workflow
   }
 }, { connection, concurrency: 10 });
 
-worker.on("completed", (job) => console.info(`[worker] run ${job.id} processed`));
-worker.on("failed", (job, error) => console.error(`[worker] queue job ${job?.id ?? "unknown"} failed: ${error.message}`));
-worker.on("error", (error) => console.error(`[worker] worker error: ${error.message}`));
+worker?.on("completed", (job) => console.info(`[worker] run ${job.id} processed`));
+worker?.on("failed", (job, error) => console.error(`[worker] queue job ${job?.id ?? "unknown"} failed: ${error.message}`));
+worker?.on("error", (error) => console.error(`[worker] worker error: ${error.message}`));
 
 async function dispatchOutbox() {
+  if (pgmqExecutionEnabled) return;
   try {
     const count = await dispatchPendingWorkflowRuns(prisma, workflowRunPublisher);
     if (count > 0) console.info(`[worker] dispatched ${count} workflow run(s) from outbox`);
@@ -802,6 +808,102 @@ async function dispatchOutbox() {
 const outboxTimer = setInterval(() => void dispatchOutbox(), 2_000);
 outboxTimer.unref();
 void dispatchOutbox();
+
+async function assertPgmqExecutionReady() {
+  const queues = await prisma.$queryRaw<Array<{ queueExists: boolean }>>`
+    SELECT EXISTS (
+      SELECT 1 FROM pgmq.list_queues()
+      WHERE queue_name = 'workflow_continuations'
+    ) AS "queueExists"
+  `;
+  if (queues[0]?.queueExists !== true) {
+    throw new Error("PGMQ queue workflow_continuations is missing. Create it only after enabling the extension and reviewing the migration plan.");
+  }
+
+  const running = await prisma.workflowRun.count({ where: { status: "RUNNING" } });
+  if (running > 0) {
+    throw new Error("PGMQ execution cannot start while legacy workflow runs are still RUNNING.");
+  }
+
+  const unseeded = await prisma.$queryRaw<Array<{ count: number }>>`
+    SELECT COUNT(*)::int AS "count"
+    FROM "WorkflowRun" r
+    WHERE r."status" = 'QUEUED'
+      AND (
+        r."currentNodeId" IS NULL
+        OR NOT EXISTS (
+          SELECT 1
+          FROM "WorkflowRunContinuation" c
+          WHERE c."runId" = r."id"
+            AND c."nodeId" = r."currentNodeId"
+            AND c."status" IN ('PENDING', 'DISPATCHED')
+        )
+      )
+  `;
+  if ((unseeded[0]?.count ?? 0) > 0) {
+    throw new Error("PGMQ execution cannot start: queued runs without a matching pending continuation must be reconciled first.");
+  }
+
+  pgmqReady = true;
+  console.info("[worker] PGMQ continuation execution is ready.");
+  await dispatchPgmqContinuations();
+  await consumePgmqContinuations();
+}
+
+async function dispatchPgmqContinuations() {
+  if (!pgmqExecutionEnabled || !pgmqReady) return;
+  try {
+    const count = await dispatchPendingWorkflowContinuations(prisma, { batchSize: 25 });
+    if (count > 0) console.info(`[worker] dispatched ${count} continuation(s) to PGMQ`);
+  } catch (error) {
+    console.error("[worker] PGMQ continuation dispatch failed:", error instanceof Error ? error.message : "Unknown error");
+  }
+}
+
+async function consumePgmqContinuations() {
+  if (!pgmqExecutionEnabled || !pgmqReady) return;
+  try {
+    const result = await consumeWorkflowContinuationBatch(prisma, {
+      execute: (continuationId) => executeWorkflowContinuation(prisma, {
+        continuationId,
+        leaseToken: randomUUID(),
+      }, {
+        executeAction,
+        isOutcomeUnknown: (error) => error instanceof ActionOutcomeUnknownError,
+        serializeResult: (result) => result && typeof result === "object" && !Array.isArray(result)
+          && "responseValue" in result
+          ? toPersistableHttpActionResult(result as { httpStatus: number; responseValue?: string | number | boolean | null })
+          : (result && typeof result === "object" ? result : {}) as Prisma.InputJsonValue,
+      }),
+    });
+    if (result.acknowledged > 0 || result.deferred > 0) {
+      console.info(`[worker] PGMQ batch read=${result.read} acknowledged=${result.acknowledged} deferred=${result.deferred}`);
+    }
+  } catch (error) {
+    console.error("[worker] PGMQ continuation consumer failed:", error instanceof Error ? error.message : "Unknown error");
+  }
+}
+
+let pgmqPollRunning = false;
+async function pollPgmqContinuations() {
+  if (!pgmqReady || pgmqPollRunning) return;
+  pgmqPollRunning = true;
+  try {
+    await dispatchPgmqContinuations();
+    await consumePgmqContinuations();
+  } finally {
+    pgmqPollRunning = false;
+  }
+}
+
+if (pgmqExecutionEnabled) {
+  void assertPgmqExecutionReady().catch((error: unknown) => {
+    console.error("[worker] PGMQ startup safety check failed:", error instanceof Error ? error.message : "Unknown error");
+    process.exit(1);
+  });
+}
+const pgmqTimer = setInterval(() => void pollPgmqContinuations(), 2_000);
+pgmqTimer.unref();
 
 async function recoverStaleRuns() {
   const recovered = await recoverStaleWorkflowRuns(prisma);
@@ -825,10 +927,11 @@ async function shutdown(signal: string) {
   clearInterval(recoveryTimer);
   clearInterval(workerHeartbeatTimer);
   clearInterval(outboxTimer);
+  clearInterval(pgmqTimer);
   clearInterval(scheduleSyncTimer);
   await scheduleWorker.close();
   await getScheduleQueue().close();
-  await worker.close();
+  if (worker) await worker.close();
   await dispatchQueue.close();
   await prisma.$disconnect();
   process.exit(0);
