@@ -195,7 +195,7 @@ describe("stale workflow run recovery", () => {
     await expect(recoverStaleWorkflowRuns(database as never)).resolves.toBe(0);
 
     expect(runUpdateMany).not.toHaveBeenCalled();
-    expect(runFindMany).not.toHaveBeenCalled();
+    expect(runFindMany).toHaveBeenCalledOnce();
     expect(stepUpdateMany).not.toHaveBeenCalled();
   });
 
