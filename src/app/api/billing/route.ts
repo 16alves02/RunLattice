@@ -117,7 +117,12 @@ export async function POST(request: Request) {
           checkoutExpiresAt: null,
         },
       });
-      return { kind: "create" as const, requestId, stripeCustomerId: currentCustomer.stripeCustomerId };
+      return {
+        kind: "create" as const,
+        requestId,
+        stripeCustomerId: currentCustomer.stripeCustomerId,
+        includeTrial: currentCustomer.trialUsedAt === null,
+      };
     });
 
     if (intent.kind === "existing") {
@@ -141,8 +146,10 @@ export async function POST(request: Request) {
       customer_update: { address: "auto", name: "auto" },
       metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval },
       subscription_data: {
-        trial_period_days: 14,
-        trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
+        ...(intent.includeTrial ? {
+          trial_period_days: 14,
+          trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } },
+        } : {}),
         metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval },
       },
     }, { idempotencyKey: `runlattice-checkout-${intent.requestId}` });
