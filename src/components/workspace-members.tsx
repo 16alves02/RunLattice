@@ -113,7 +113,7 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
     }
   }
 
-  const pendingInvitations = invitations.filter((invitation) => invitation.status === "pending");
+  const pendingInvitations = invitations.filter((invitation) => invitation.status === "pending" && new Date(invitation.expiresAt).getTime() > Date.now());
   const owners = members.filter((member) => member.role.split(",").map((item) => item.trim()).includes("owner"));
 
   return <div className="member-list">
