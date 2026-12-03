@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { workflowDefinitionSchema } from "@/lib/validation";
 import type { WorkflowDefinition } from "@/lib/types";
@@ -28,7 +29,7 @@ export function createInitialWorkflowExecutionState(
     continuations: {
       create: {
         nodeId: trigger.id,
-        dedupeKey: `initial:${trigger.id}`,
+        dedupeKey: `initial:${randomUUID()}`,
       },
     },
   };
