@@ -73,7 +73,7 @@ export async function consumeWorkflowContinuationBatch(
   }
 
   const messages = await database.$queryRaw<PgmqMessage[]>`
-    SELECT msg_id, message
+    SELECT msg_id, read_ct, message
     FROM pgmq.read(
       'workflow_continuations',
       ${visibilityTimeoutSeconds},
