@@ -30,6 +30,7 @@ export default function AcceptInvitationPage() {
       setError("This invitation link is incomplete.");
       return;
     }
+    if (sessionPending || !session?.user) return;
     let active = true;
     void authClient.organization.getInvitation({ query: { id } }).then((result) => {
       if (!active) return;
@@ -42,7 +43,7 @@ export default function AcceptInvitationPage() {
       if (active) setError("Could not verify this invitation. Please try again.");
     });
     return () => { active = false; };
-  }, []);
+  }, [sessionPending, session?.user?.id]);
 
   async function accept() {
     if (!invitation || !session?.user) return;
@@ -75,12 +76,12 @@ export default function AcceptInvitationPage() {
   return <main className="auth-page"><section className="panel auth-card">
     <BrandLogo variant="auth" />
     <h1>Workspace invitation</h1>
-    {sessionPending || (!invitation && !error) ? <p className="subtitle" role="status">Checking your invitation…</p> : null}
+    {sessionPending || (session?.user && !invitation && !error) ? <p className="subtitle" role="status">Checking your invitation…</p> : null}
+    {!sessionPending && !session?.user && !error ? <p className="subtitle">Sign in with the email address that received this invitation. You can also create an account using that same address.</p> : null}
     {invitation ? <p className="subtitle">You have been invited to join <strong>{invitation.organization?.name || "a RunLattice workspace"}</strong> as <strong>{invitation.email}</strong>.</p> : null}
     {expired ? <p className="auth-error" role="alert">This invitation has expired. Ask the workspace owner or an administrator to send a new one.</p> : null}
     {error ? <p className="auth-error" role="alert">{error}</p> : null}
-    {!sessionPending && invitation && !expired && !session?.user ? <div className="auth-form">
-      <p className="subtitle">Sign in with the invited email address, or create an account using that same address.</p>
+    {!sessionPending && !session?.user && !error ? <div className="auth-form">
       <Link className="btn btn-primary" href={signInUrl}>Sign in to accept</Link>
       <Link className="btn" href={signUpUrl}>Create an account</Link>
     </div> : null}
