@@ -181,6 +181,13 @@ describe("Better Auth organization invitation lifecycle", () => {
     expect(await prisma.member.findUnique({
       where: { organizationId_userId: { organizationId: organization.id, userId: recipient.id } },
     })).toBeNull();
+
+    const replacement = await post("/organization/invite-member", owner.cookie, {
+      email: `after-expiry-${suffix}@example.test`,
+      role: "member",
+      organizationId: organization.id,
+    });
+    expect(replacement.status).toBe(200);
   });
   it("reserves only the remaining member seats for pending invitations", async () => {
     const suffix = randomUUID();
