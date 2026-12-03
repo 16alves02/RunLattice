@@ -75,10 +75,12 @@ export async function DELETE(request: Request, context: RouteContext) {
     }
 
     if (connection.provider === "slack") {
+      const teamId = /\((T[A-Z0-9]{8,})\)$/.exec(connection.name)?.[1];
+      if (!teamId) return NextResponse.json({ error: "The Slack workspace identity is invalid. The connection was not removed." }, { status: 503 });
       const slackResult = await prisma.$transaction(async (transaction) => {
         // Match OAuth reconnect lock order: workspace, provider identity, then connection.
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
-        const identityLockKey = `slack-installation:${connection.name}`;
+        const identityLockKey = `slack-team:${teamId}`;
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
         const current = await transaction.integrationConnection.findFirst({
@@ -86,7 +88,7 @@ export async function DELETE(request: Request, context: RouteContext) {
           select: { id: true, credentialsCiphertext: true },
         });
         if (!current) return { ok: false as const, status: 404, error: "Integration connection not found." };
-        const sharedConnections = await transaction.integrationConnection.count({ where: { provider: "slack", name: connection.name, id: { not: current.id } } });
+        const sharedConnections = await transaction.integrationConnection.count({ where: { provider: "slack", name: { endsWith: `(${teamId})` }, id: { not: current.id } } });
         if (sharedConnections > 0) {
           const deleted = await transaction.integrationConnection.deleteMany({ where: { id: current.id, organizationId: access.context.organizationId, provider: "slack" } });
           if (deleted.count !== 1) return { ok: false as const, status: 409, error: "The shared Slack connection changed while it was being removed." };
