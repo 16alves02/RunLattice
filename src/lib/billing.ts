@@ -101,12 +101,6 @@ export async function syncStripeSubscription(
     if (!customerForWorkspace) {
       await transaction.billingCustomer.create({ data: { organizationId, stripeCustomerId: customerId } });
     }
-    if (subscription.status === "trialing") {
-      await transaction.billingCustomer.updateMany({
-        where: { organizationId, trialUsedAt: null },
-        data: { trialUsedAt: new Date() },
-      });
-    }
     const current = await transaction.billingSubscription.findUnique({ where: { organizationId } });
     if (current && current.stripeSubscriptionId !== subscription.id
       && ["active", "trialing", "past_due", "paused"].includes(current.status)) {
@@ -114,6 +108,13 @@ export async function syncStripeSubscription(
     }
     if (current?.stripeEventCreatedAt && current.stripeEventCreatedAt.getTime() > eventCreatedAt.getTime()) {
       return;
+    }
+
+    if (subscription.status === "trialing") {
+      await transaction.billingCustomer.updateMany({
+        where: { organizationId, trialUsedAt: null },
+        data: { trialUsedAt: new Date() },
+      });
     }
 
     await transaction.billingSubscription.upsert({
