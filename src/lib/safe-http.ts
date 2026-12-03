@@ -140,7 +140,7 @@ export async function resolvePublicHttpsTarget(
 ): Promise<ResolvedPublicAddress> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error("DNS resolution requires a positive timeout.");
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let records: Awaited<ReturnType<typeof lookup>>;
+  let records: Array<{ address: string; family: number }>;
   try {
     records = await Promise.race([
       resolver(normalizedHostname(url), { all: true, verbatim: true }),
