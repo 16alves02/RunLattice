@@ -128,7 +128,7 @@ async function executeDiscordAction(config: DiscordActionConfig, organizationId:
   }
 
   if (response.status >= 300 && response.status < 400) {
-    throw new Error("Discord returned a redirect, which is blocked for security.");
+    throw new ActionOutcomeUnknownError("Discord redirected the webhook request; message delivery may be unknown. RunLattice will not automatically resend it.");
   }
   if (!response.ok) {
     if (isAmbiguousSideEffectStatus(response.status)) {
