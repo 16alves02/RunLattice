@@ -135,10 +135,15 @@ export function IntegrationGallery() {
       const response = await fetch(`/api/integrations/${encodeURIComponent(id)}`, { method: "DELETE" });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error ?? "Connection could not be removed.");
+      const removedConnection = connections.find((connection) => connection.id === id);
       setConnections((current) => current.filter((connection) => connection.id !== id));
       setNotice(result.remoteAuthorizationRetained
         ? "This workspace connection was removed. Provider access was retained because another workspace still uses the same account or installation."
-        : "Integration connection removed and its provider token revoked.");
+        : result.remoteAuthorizationRevoked
+          ? removedConnection?.provider === "slack"
+            ? "Slack token revoked. If token rotation is enabled, the app installation itself may remain in Slack."
+            : "Google authorization revoked and the RunLattice connection removed."
+          : "Local credentials removed from RunLattice. Revoke the webhook or API key at its provider if you need to invalidate it.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Connection could not be removed.");
     }
