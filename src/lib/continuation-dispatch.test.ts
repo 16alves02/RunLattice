@@ -19,7 +19,7 @@ describe("dispatchPendingWorkflowContinuations", () => {
     const { database, queryRaw, executeRaw } = createDatabase([
       { id: "continuation-1", runId: "run-1", nodeId: "node-2" },
       { id: "continuation-2", runId: "run-2", nodeId: "node-4" },
-    ], [[{ send: 101n }], [{ send: 102n }]], [1, 1]);
+    ], [[{ send: 101 }], [{ send: 102 }]], [1, 1]);
     const now = new Date("2026-12-03T11:00:00.000Z");
 
     await expect(dispatchPendingWorkflowContinuations(database as never, { batchSize: 10, now }))
@@ -50,7 +50,7 @@ describe("dispatchPendingWorkflowContinuations", () => {
   it("rolls back when marking a published continuation fails", async () => {
     const { database } = createDatabase([
       { id: "continuation-1", runId: "run-1", nodeId: "node-2" },
-    ], [[{ send: 101n }]], [0]);
+    ], [[{ send: 101 }]], [0]);
 
     await expect(dispatchPendingWorkflowContinuations(database as never))
       .rejects.toThrow("state changed while publishing");
