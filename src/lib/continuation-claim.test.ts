@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from "vitest";
+import { claimWorkflowContinuation } from "@/lib/continuation-claim";
+
+function createDatabase(queryResults: unknown[], executeResults: number[] = [1, 1]) {
+  const queryRaw = vi.fn();
+  for (const result of queryResults) queryRaw.mockResolvedValueOnce(result);
+  const executeRaw = vi.fn();
+  for (const result of executeResults) executeRaw.mockResolvedValueOnce(result);
+  const transaction = { $queryRaw: queryRaw, $executeRaw: executeRaw };
+  const database = {
+    $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
+  };
+  return { database, queryRaw, executeRaw };
+}
+
+const now = new Date("2026-12-03T10:00:00.000Z");
+
+describe("claimWorkflowContinuation", () => {
+  it("claims a dispatched continuation and queued run atomically", async () => {
+    const { database, queryRaw, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: "node-2",
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "ACTIVE",
+      }],
+      [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
+      [{ count: 0 }],
+    ]);
+
+    const result = await claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+      concurrencyLimit: 3,
+      now,
+    });
+
+    expect(result).toEqual({
+      claimed: true,
+      runId: "run-1",
+      workflowId: "workflow-1",
+      nodeId: "node-2",
+      organizationId: "org-1",
+    });
+    expect(database.$transaction).toHaveBeenCalledOnce();
+    expect(queryRaw).toHaveBeenCalledTimes(5);
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not claim a duplicate or stale message", async () => {
+    const { database, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: "node-2",
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "ACTIVE",
+      }],
+      [{ id: "continuation-1", nodeId: "node-2", status: "CLAIMED" }],
+    ]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-duplicate",
+      concurrencyLimit: 3,
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "not_ready" });
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it("leaves the continuation pending when workspace concurrency is full", async () => {
+    const { database, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: "node-2",
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "ACTIVE",
+      }],
+      [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
+      [{ count: 3 }],
+    ]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+      concurrencyLimit: 3,
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "capacity" });
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid workspace concurrency limit", async () => {
+    const { database } = createDatabase([]);
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+      concurrencyLimit: 0,
+    })).rejects.toThrow("positive integer");
+    expect(database.$transaction).not.toHaveBeenCalled();
+  });
+});
