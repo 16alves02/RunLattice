@@ -64,8 +64,9 @@ export function isPublicIpAddress(address: string): boolean {
     const denied: Array<[string, number]> = [
       ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10],
       ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
-      ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24],
-      ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24],
+      ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.31.196.0", 24],
+      ["192.52.193.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16],
+      ["192.175.48.0", 24], ["198.18.0.0", 15], ["198.51.100.0", 24],
       ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
     ];
     return !denied.some(([base, prefix]) => inIpv4Range(value, base, prefix));
@@ -78,7 +79,8 @@ export function isPublicIpAddress(address: string): boolean {
     return inIpv6Range(value, "2000::", 3)
       && !inIpv6Range(value, "2001::", 23)
       && !inIpv6Range(value, "2001:db8::", 32)
-      && !inIpv6Range(value, "2002::", 16);
+      && !inIpv6Range(value, "2002::", 16)
+      && !inIpv6Range(value, "3fff::", 20);
   }
   return false;
 }
@@ -134,8 +136,21 @@ export function isWithinAllowedHttpsBase(baseUrl: string, requestUrl: string): b
 export async function resolvePublicHttpsTarget(
   url: URL,
   resolver: typeof lookup = lookup,
+  timeoutMs = HTTP_ACTION_TIMEOUT_MS,
 ): Promise<ResolvedPublicAddress> {
-  const records = await resolver(normalizedHostname(url), { all: true, verbatim: true });
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error("DNS resolution requires a positive timeout.");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let records: Awaited<ReturnType<typeof lookup>>;
+  try {
+    records = await Promise.race([
+      resolver(normalizedHostname(url), { all: true, verbatim: true }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("HTTPS destination DNS resolution timed out.")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (records.length === 0 || records.some((record) => !isPublicIpAddress(record.address))) {
     throw new Error("The destination resolves to a private, reserved or non-public IP address.");
   }
@@ -187,7 +202,10 @@ export async function requestPublicHttps(input: SafeHttpRequest): Promise<SafeHt
   const headers = validateHeaders(input.headers);
   if (body && !headers["content-type"]) headers["content-type"] = "application/json";
 
-  const target = await resolvePublicHttpsTarget(url);
+  const deadline = Date.now() + HTTP_ACTION_TIMEOUT_MS;
+  const target = await resolvePublicHttpsTarget(url, lookup, Math.max(1, deadline - Date.now()));
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) throw new Error("HTTP action timed out before the connection was established.");
   const hostname = normalizedHostname(url);
   const pinnedLookup = ((_hostname: string, options: { all?: boolean }, callback: (...args: unknown[]) => void) => {
     if (options?.all) {
@@ -210,7 +228,8 @@ export async function requestPublicHttps(input: SafeHttpRequest): Promise<SafeHt
       headers: { ...headers, ...(body ? { "content-length": String(Buffer.byteLength(body, "utf8")) } : {}) },
       lookup: pinnedLookup,
       ...(isIP(hostname) ? {} : { servername: hostname }),
-      timeout: HTTP_ACTION_TIMEOUT_MS,
+      timeout: remainingMs,
+      signal: AbortSignal.timeout(remainingMs),
     }, (response) => {
       const status = response.statusCode ?? 0;
       if (status >= 300 && status < 400) {
@@ -243,7 +262,7 @@ export async function requestPublicHttps(input: SafeHttpRequest): Promise<SafeHt
     });
 
     request.on("error", () => finishReject(new ActionOutcomeUnknownError("The HTTPS request was interrupted; the external action outcome may be unknown.")));
-    request.setTimeout(HTTP_ACTION_TIMEOUT_MS, () => request.destroy(new Error("HTTP action timed out after 10 seconds.")));
+    request.setTimeout(remainingMs, () => request.destroy(new Error("HTTP action timed out after 10 seconds.")));
     if (body) request.write(body);
     request.end();
   });
