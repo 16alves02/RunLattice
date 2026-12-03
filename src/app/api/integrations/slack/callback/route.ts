@@ -99,6 +99,8 @@ export async function GET(request: Request) {
     const connectionName = `${teamName} (${teamId})`;
     const saved = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${oauthState.organizationId}, 0))`;
+      const identityLockKey = `slack-installation:${connectionName}`;
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
       const existing = await transaction.integrationConnection.findFirst({
         where: { organizationId: oauthState.organizationId, provider: "slack", name: connectionName },
         select: { id: true, credentialsCiphertext: true },
