@@ -549,3 +549,19 @@ Reviewed the complete Free/Pro/Teams/Business entitlement matrix and the server-
 - Expanded the billing-core test to assert the complete eight-field entitlement matrix for all four plans, rather than only checking selected monthly run and AI credit values.
 
 No missing server-side bypass was identified in the reviewed application creation/admission paths. Remaining validation gaps: run the unit/type/lint/build suite; add PostgreSQL-backed concurrent tests for workflow activation and integration creation; verify Better Auth's membership-limit behavior against the installed package version; and add AI usage integration coverage for concurrent reservations, BYOK telemetry, and provider token overages. This was a source-level audit, not a runtime verification. No deployment, production configuration, database migration, Railway/Supabase change, GitHub Actions run, or main-branch change was made.
+
+
+## Twenty-eighth-pass hardening: Stripe webhook idempotency and event ordering (2026-12-03)
+
+Reviewed the Stripe webhook route, subscription synchronization, entitlement resolution, Prisma billing models, and existing webhook/subscription integration tests.
+
+- Added a database-backed processing lease to StripeEvent. The webhook claims an unprocessed event with a unique random token and a 120-second expiry before running its handler. Only the matching token can mark the event processed or release its lease.
+- Concurrent deliveries of the same event can no longer both pass a read-before-write idempotency check. A delivery that finds an active claim receives HTTP 409 so Stripe retries; a completed event receives the existing duplicate acknowledgement.
+- Failed handlers release only their own claim token. This avoids clearing a newer worker's lease after an expiry/reclaim race. If the process crashes, the lease expires and a later Stripe retry can claim the event.
+- Added Stripe's event creation timestamp to StripeEvent and BillingSubscription. Subscription synchronization takes a per-workspace PostgreSQL advisory transaction lock and ignores an event older than the last committed Stripe subscription event. This prevents out-of-order deliveries from rolling the stored subscription state backwards.
+- invoice.payment_failed no longer directly overwrites the local subscription status with past_due. It retrieves the current Stripe subscription and routes it through the same timestamp-fenced synchronizer, so an old failed-invoice event cannot blindly revoke a more recent paid state.
+- Preserved the explicit configured-Price-ID mapping as the only source of paid plan entitlements; metadata alone cannot grant a plan.
+- Added integration coverage for concurrent duplicate webhook delivery and out-of-order subscription events.
+- Added additive migration 20261203140000_harden_stripe_event_processing. It has been committed to the migration branch only and has not been applied to Supabase.
+
+Important remaining limitations: the event lease is time-bounded and currently set to 120 seconds; the Stripe SDK timeout is 15 seconds with bounded retries, but a production fault-injection test should verify lease expiry/reclaim behavior. The timestamp fence compares Stripe's second-resolution event.created value; events for the same subscription created in the same second are not totally ordered by this field. Webhook event handlers must remain idempotent if a process crashes after applying the subscription update but before marking StripeEvent processed. Integration tests, Prisma generation, typecheck, lint, and build have not been executed. No production config, Supabase database, Railway service, deployment, GitHub Actions, or main-branch file was changed.
