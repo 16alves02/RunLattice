@@ -37,18 +37,20 @@ export async function claimWorkflowContinuation(
     }>>`
       SELECT c."runId", w."organizationId"
       FROM "WorkflowRunContinuation" c
-      INNER JOIN "WorkflowRun" r ON r."id" = c."runId"
-      INNER JOIN "Workflow" w ON w."id" = r."workflowId"
+      LEFT JOIN "WorkflowRun" r ON r."id" = c."runId"
+      LEFT JOIN "Workflow" w ON w."id" = r."workflowId"
       WHERE c."id" = ${input.continuationId}
     `;
     const reference = references[0];
-    if (!reference || !reference.organizationId) {
+    if (!reference) {
       return { claimed: false as const, reason: "not_found" as const };
     }
 
-    const organizationId = reference.organizationId;
+    // A detached workflow still has a real continuation that must be finalized.
+    // Use a run-scoped lock key until its workspace association is checked below.
+    const organizationLockKey = reference.organizationId ?? "orphan-run:" + reference.runId;
     await transaction.$queryRaw`
-      SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))
+      SELECT pg_advisory_xact_lock(hashtextextended(${organizationLockKey}, 0))
     `;
 
     const runs = await transaction.$queryRaw<Array<{
@@ -72,7 +74,7 @@ export async function claimWorkflowContinuation(
       FOR UPDATE OF r, w
     `;
     const run = runs[0];
-    if (!run || run.organizationId !== organizationId) {
+    if (!run || run.organizationId !== reference.organizationId) {
       return { claimed: false as const, reason: "not_ready" as const };
     }
 
@@ -95,14 +97,14 @@ export async function claimWorkflowContinuation(
       return { claimed: false as const, reason: "not_ready" as const };
     }
 
-    if (run.workflowStatus !== "ACTIVE") {
+    if (run.workflowStatus !== "ACTIVE" || !run.organizationId) {
       const cancelledRun = await transaction.$executeRaw`
         UPDATE "WorkflowRun"
         SET "status" = 'CANCELLED',
             "finishedAt" = ${now},
             "heartbeatAt" = NULL,
             "leaseToken" = NULL,
-            "error" = 'Workflow became inactive before this continuation was claimed.'
+            "error" = 'Workflow became inactive or was detached from its workspace before this continuation was claimed.'
         WHERE "id" = ${reference.runId} AND "status" = 'QUEUED'
       `;
       const failedContinuation = await transaction.$executeRaw`
@@ -110,14 +112,16 @@ export async function claimWorkflowContinuation(
         SET "status" = 'FAILED',
             "completedAt" = ${now},
             "claimToken" = NULL,
-            "lastError" = 'Workflow became inactive before this continuation was claimed.'
+            "lastError" = 'Workflow became inactive or was detached from its workspace before this continuation was claimed.'
         WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
       `;
       if (cancelledRun !== 1 || failedContinuation !== 1) {
-        throw new Error("The inactive workflow cancellation could not be persisted atomically.");
+        throw new Error("The inactive or detached workflow cancellation could not be persisted atomically.");
       }
       return { claimed: false as const, reason: "not_ready" as const };
     }
+
+    const organizationId = run.organizationId;
 
     if (!run.currentNodeId) {
       const failedRun = await transaction.$executeRaw`
