@@ -24,17 +24,19 @@ export async function GET(request: Request, context: RouteContext) {
     const historyStart = new Date(Date.now() - entitlements.limits.historyDays * 24 * 60 * 60 * 1000);
     const workflow = await prisma.workflow.findFirst({
       where: { id, organizationId: access.context.organizationId },
-      include: {
-        runs: {
-          where: { createdAt: { gte: historyStart } },
-          orderBy: { createdAt: "desc" },
-          take: 20,
-        },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        status: true,
+        triggerType: true,
+        definition: true,
+        createdAt: true,
+        updatedAt: true,
       },
     });
     if (!workflow) return NextResponse.json({ error: "Workflow not found." }, { status: 404 });
-    const safeWorkflow = { ...workflow, webhookSecretCiphertext: undefined };
-    return NextResponse.json({ data: safeWorkflow });
+    return NextResponse.json({ data: workflow });
   } catch (error) {
     console.error("Unable to retrieve workflow:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "The workflow service is unavailable." }, { status: 503 });
@@ -182,6 +184,16 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     const workflow = await prisma.workflow.findFirst({
       where: { id, organizationId: access.context.organizationId },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        status: true,
+        triggerType: true,
+        definition: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
     if (!workflow) return NextResponse.json({ error: "Workflow not found." }, { status: 404 });
     try {
@@ -201,8 +213,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       }
       console.error("Unable to synchronize workflow schedule:", scheduleError instanceof Error ? scheduleError.message : "Unknown error");
     }
-    const safeWorkflow = { ...workflow, webhookSecretCiphertext: undefined };
-    return NextResponse.json({ data: safeWorkflow });
+    return NextResponse.json({ data: workflow });
   } catch (error) {
     console.error("Unable to update workflow:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "The workflow could not be updated." }, { status: 503 });
