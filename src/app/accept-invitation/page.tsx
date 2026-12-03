@@ -1,0 +1,93 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { authClient } from "@/lib/auth-client";
+import { BrandLogo } from "@/components/brand-logo";
+
+type InvitationDetails = {
+  id: string;
+  email: string;
+  status: string;
+  expiresAt: string | Date;
+  organizationId: string;
+  organization?: { name?: string };
+};
+
+export default function AcceptInvitationPage() {
+  const router = useRouter();
+  const { data: session, isPending: sessionPending } = authClient.useSession();
+  const [invitationId, setInvitationId] = useState("");
+  const [invitation, setInvitation] = useState<InvitationDetails | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("id")?.trim() ?? "";
+    setInvitationId(id);
+    if (!id) {
+      setError("This invitation link is incomplete.");
+      return;
+    }
+    let active = true;
+    void authClient.organization.getInvitation({ query: { id } }).then((result) => {
+      if (!active) return;
+      if (result.error || !result.data) {
+        setError(result.error?.message || "This invitation is invalid or no longer available.");
+        return;
+      }
+      setInvitation(result.data as InvitationDetails);
+    }).catch(() => {
+      if (active) setError("Could not verify this invitation. Please try again.");
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function accept() {
+    if (!invitation || !session?.user) return;
+    setError("");
+    setLoading(true);
+    try {
+      if (session.user.email.toLowerCase() !== invitation.email.toLowerCase()) {
+        throw new Error(`Sign in with ${invitation.email} to accept this invitation.`);
+      }
+      if (!session.user.emailVerified) {
+        throw new Error("Verify your email address before accepting this invitation.");
+      }
+      const result = await authClient.organization.acceptInvitation({ invitationId });
+      if (result.error) throw new Error(result.error.message || "Could not accept this invitation.");
+      const active = await authClient.organization.setActive({ organizationId: invitation.organizationId });
+      if (active.error) throw new Error(active.error.message || "Invitation accepted, but the workspace could not be selected.");
+      router.replace("/");
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not accept this invitation.");
+      setLoading(false);
+    }
+  }
+
+  const callbackURL = `/accept-invitation?id=${encodeURIComponent(invitationId)}`;
+  const signInUrl = `/sign-in?callbackURL=${encodeURIComponent(callbackURL)}`;
+  const signUpUrl = `/sign-up?callbackURL=${encodeURIComponent(callbackURL)}`;
+  const expired = invitation ? new Date(invitation.expiresAt).getTime() <= Date.now() : false;
+
+  return <main className="auth-page"><section className="panel auth-card">
+    <BrandLogo variant="auth" />
+    <h1>Workspace invitation</h1>
+    {sessionPending || (!invitation && !error) ? <p className="subtitle" role="status">Checking your invitation…</p> : null}
+    {invitation ? <p className="subtitle">You have been invited to join <strong>{invitation.organization?.name || "a RunLattice workspace"}</strong> as <strong>{invitation.email}</strong>.</p> : null}
+    {expired ? <p className="auth-error" role="alert">This invitation has expired. Ask the workspace owner or an administrator to send a new one.</p> : null}
+    {error ? <p className="auth-error" role="alert">{error}</p> : null}
+    {!sessionPending && invitation && !expired && !session?.user ? <div className="auth-form">
+      <p className="subtitle">Sign in with the invited email address, or create an account using that same address.</p>
+      <Link className="btn btn-primary" href={signInUrl}>Sign in to accept</Link>
+      <Link className="btn" href={signUpUrl}>Create an account</Link>
+    </div> : null}
+    {!sessionPending && invitation && !expired && session?.user ? <div className="auth-form">
+      <p className="activity-meta">Signed in as {session.user.email}</p>
+      <button className="btn btn-primary" type="button" onClick={() => void accept()} disabled={loading}>{loading ? "Accepting invitation…" : "Accept invitation"}</button>
+    </div> : null}
+    <p className="auth-footer"><Link href="/">Return to RunLattice</Link></p>
+  </section></main>;
+}
