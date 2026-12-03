@@ -52,7 +52,10 @@ describe("public IP classification", () => {
     "169.254.169.254",
     "172.16.0.1",
     "192.0.2.1",
+    "192.31.196.1",
+    "192.52.193.1",
     "192.168.1.1",
+    "192.175.48.1",
     "198.18.0.1",
     "198.51.100.1",
     "203.0.113.1",
@@ -64,6 +67,7 @@ describe("public IP classification", () => {
     "fe80::1",
     "2001:db8::1",
     "2002::1",
+    "3fff::1",
   ])("rejects non-public address %s", (address) => {
     expect(isPublicIpAddress(address)).toBe(false);
   });
@@ -117,6 +121,12 @@ describe("DNS rebinding protection", () => {
     await expect(resolvePublicHttpsTarget(new URL("https://[2606:4700:4700::1111]"), resolver))
       .resolves.toEqual({ address: "2606:4700:4700::1111", family: 6 });
     expect(resolver).toHaveBeenCalledWith("2606:4700:4700::1111", { all: true, verbatim: true });
+  });
+
+  it("bounds DNS resolution with the remaining HTTP action deadline", async () => {
+    const resolver = vi.fn(() => new Promise<never>(() => undefined)) as unknown as typeof import("node:dns/promises").lookup;
+    await expect(resolvePublicHttpsTarget(new URL("https://api.example.com"), resolver, 5))
+      .rejects.toThrow(/DNS resolution timed out/);
   });
 
 });
