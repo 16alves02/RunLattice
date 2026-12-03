@@ -171,8 +171,14 @@ export async function POST(request: Request) {
   } catch (error) {
     const code = error instanceof Error ? error.message : "Unknown error";
     if (code === "WORKSPACE_NOT_FOUND") return NextResponse.json({ error: "Workspace not found." }, { status: 404 });
-    if (code === "SUBSCRIPTION_EXISTS" || code === "CHECKOUT_ALREADY_COMPLETED" || code === "PENDING_CHECKOUT_DIFFERENT_PLAN" || code === "CHECKOUT_CREATION_IN_PROGRESS") {
+    if (code === "SUBSCRIPTION_EXISTS" || code === "CHECKOUT_ALREADY_COMPLETED") {
       return NextResponse.json({ error: "This workspace already has a subscription or a completed checkout. Use the billing portal or wait for Stripe confirmation." }, { status: 409 });
+    }
+    if (code === "PENDING_CHECKOUT_DIFFERENT_PLAN") {
+      return NextResponse.json({ error: "A checkout for a different plan is already open. Complete or cancel it before selecting another plan." }, { status: 409 });
+    }
+    if (code === "CHECKOUT_CREATION_IN_PROGRESS") {
+      return NextResponse.json({ error: "A checkout session is already being created. Retry shortly." }, { status: 409 });
     }
     console.error("[billing] Request failed:", code);
     return NextResponse.json({ error: "Billing is temporarily unavailable. Check the Stripe configuration." }, { status: 503 });
