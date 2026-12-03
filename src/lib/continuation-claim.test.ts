@@ -126,6 +126,8 @@ describe("claimWorkflowContinuation", () => {
     expect(executeRaw).toHaveBeenCalledTimes(2);
     expect(executeRaw.mock.calls[0][0]).toContain("CANCELLED");
     expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
+    expect(executeRaw.mock.calls[1][0]).toContain('"completedAt"');
+    expect(executeRaw.mock.calls[1][0]).toContain('"claimToken" = NULL');
   });
 
   it("fails an obsolete continuation but preserves a queued run with a valid cursor continuation", async () => {
@@ -154,6 +156,8 @@ describe("claimWorkflowContinuation", () => {
     expect(queryRaw).toHaveBeenCalledTimes(5);
     expect(executeRaw).toHaveBeenCalledOnce();
     expect(executeRaw.mock.calls[0][0]).toContain("FAILED");
+    expect(executeRaw.mock.calls[0][0]).toContain('"completedAt"');
+    expect(executeRaw.mock.calls[0][0]).toContain('"claimToken" = NULL');
   });
 
   it("fails a queued run that has no continuation for its persisted cursor", async () => {
