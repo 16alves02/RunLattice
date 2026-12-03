@@ -287,25 +287,33 @@ export async function executeWorkflowContinuation(
 
     // No external action was started before the ledger step was created.
     await database.$transaction(async (transaction) => {
-      await transaction.workflowRun.updateMany({
+      const failedAt = new Date();
+      const runUpdate = await transaction.workflowRun.updateMany({
         where: { id: run.id, status: "RUNNING", leaseToken: input.leaseToken },
         data: {
           status: "FAILED",
           error: message,
-          finishedAt: new Date(),
+          finishedAt: failedAt,
           heartbeatAt: null,
           leaseToken: null,
         },
       });
-      await transaction.workflowRunContinuation.updateMany({
+      if (runUpdate.count !== 1) {
+        throw new Error("The workflow lease changed before the pre-step failure could be recorded.");
+      }
+
+      const continuationUpdate = await transaction.workflowRunContinuation.updateMany({
         where: {
           id: input.continuationId,
           runId: run.id,
           status: "CLAIMED",
           claimToken: input.leaseToken,
         },
-        data: { status: "FAILED", lastError: message, completedAt: new Date(), claimToken: null },
+        data: { status: "FAILED", lastError: message, completedAt: failedAt, claimToken: null },
       });
+      if (continuationUpdate.count !== 1) {
+        throw new Error("The continuation claim changed before the pre-step failure could be recorded.");
+      }
     });
     return { status: "failed", runId: run.id, outcomeUnknown: false };
   }
