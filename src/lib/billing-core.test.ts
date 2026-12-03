@@ -50,15 +50,25 @@ describe("resolveEntitledPlan", () => {
 });
 
 describe("plan limits", () => {
-  it("defines the agreed monthly execution and AI credit tiers", () => {
-    expect(PLAN_LIMITS.free.monthlyRuns).toBe(100);
-    expect(PLAN_LIMITS.pro.monthlyRuns).toBe(1_000);
-    expect(PLAN_LIMITS.team.monthlyRuns).toBe(5_000);
-    expect(PLAN_LIMITS.business.monthlyRuns).toBe(20_000);
-    expect(PLAN_LIMITS.free.aiRequests).toBe(10);
-    expect(PLAN_LIMITS.pro.aiRequests).toBe(100);
-    expect(PLAN_LIMITS.team.aiRequests).toBe(400);
-    expect(PLAN_LIMITS.business.aiRequests).toBe(1_200);
+  it("defines the full resource and usage matrix for every plan", () => {
+    expect(PLAN_LIMITS).toEqual({
+      free: {
+        workflows: 3, monthlyRuns: 100, members: 1, integrations: 1,
+        aiRequests: 10, aiTokens: 20_000, historyDays: 7, concurrentRuns: 1,
+      },
+      pro: {
+        workflows: 20, monthlyRuns: 1_000, members: 1, integrations: 5,
+        aiRequests: 100, aiTokens: 200_000, historyDays: 30, concurrentRuns: 2,
+      },
+      team: {
+        workflows: 100, monthlyRuns: 5_000, members: 5, integrations: 15,
+        aiRequests: 400, aiTokens: 800_000, historyDays: 90, concurrentRuns: 5,
+      },
+      business: {
+        workflows: 500, monthlyRuns: 20_000, members: 15, integrations: 50,
+        aiRequests: 1_200, aiTokens: 2_400_000, historyDays: 180, concurrentRuns: 10,
+      },
+    });
   });
 
   it("keeps direct resource limits bounded on every plan", () => {
