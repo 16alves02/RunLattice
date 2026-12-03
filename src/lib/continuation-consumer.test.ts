@@ -22,7 +22,7 @@ describe("consumeWorkflowContinuationBatch", () => {
   it("acknowledges a message only after its continuation has a durable result", async () => {
     const { database, queryRaw } = createDatabase(
       [{ msg_id: 11 as unknown as bigint, message: { continuationId: "continuation-1" } }],
-      [[{ archived: true }]],
+      [[{ deleted: true }]],
     );
     const execute = vi.fn().mockResolvedValue({ status: "completed", runId: "run-1" });
 
@@ -80,7 +80,7 @@ describe("consumeWorkflowContinuationBatch", () => {
   it("archives malformed messages for inspection instead of deleting them", async () => {
     const { database } = createDatabase(
       [{ msg_id: 14 as unknown as bigint, message: { continuationId: 7 } }],
-      [[{ deleted: true }]],
+      [[{ archived: true }]],
     );
     const execute = vi.fn();
 
@@ -89,6 +89,27 @@ describe("consumeWorkflowContinuationBatch", () => {
     expect(result).toEqual({ read: 1, acknowledged: 1, deferred: 0 });
     expect(queryRaw.mock.calls[1][0]).toContain("pgmq.archive");
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("does not count a message as acknowledged when PGMQ refuses deletion", async () => {
+    const { database } = createDatabase(
+      [{ msg_id: 16 as unknown as bigint, message: { continuationId: "continuation-ack-failure" } }],
+      [[{ deleted: false }]],
+    );
+    const execute = vi.fn().mockResolvedValue({ status: "completed", runId: "run-ack-failure" });
+
+    await expect(consumeWorkflowContinuationBatch(database as never, { execute }))
+      .rejects.toThrow("PGMQ did not acknowledge the completed workflow continuation message.");
+  });
+
+  it("does not count a malformed message as archived when PGMQ refuses archival", async () => {
+    const { database } = createDatabase(
+      [{ msg_id: 17 as unknown as bigint, message: { continuationId: 7 } }],
+      [[{ archived: false }]],
+    );
+
+    await expect(consumeWorkflowContinuationBatch(database as never, { execute: vi.fn() }))
+      .rejects.toThrow("PGMQ did not archive the malformed workflow continuation message.");
   });
 
   it("rejects unsafe batch and visibility settings before reading", async () => {
