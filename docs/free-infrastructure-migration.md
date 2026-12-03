@@ -310,3 +310,14 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 - The live Supabase project has not had PGMQ enabled and no queue has been created. The new Prisma migrations have not been applied.
 - Do not set `RUNLATTICE_EXECUTION_PROVIDER=pgmq` yet. The code is feature-gated, but activation requires the migrations, PGMQ extension and queue, an explicit backfill/reconciliation of existing queued runs, and a tested cutover/rollback window.
 - Redis and BullMQ remain required for scheduled triggers in this phase. This is not yet the final all-in-one infrastructure migration.
+
+
+### Seventh-pass hardening: rollback and worker restart safety (2026-12-03)
+
+- Fixed a transaction rollback gap in `persistRunStepCheckpoint`: if the step ledger update succeeds but the run cursor/lease update affects zero rows, the helper now throws so PostgreSQL rolls back the step update as well. Returning `false` at that point would have committed a successful step without advancing the run.
+- Hardened continuation claims for workflows deactivated before dispatch: the queued run is now cancelled and the dispatched continuation is marked failed in the same transaction.
+- Hardened stale cursor handling: an obsolete continuation is marked failed; the run is preserved if another pending/dispatched continuation matches the current cursor, otherwise the stranded queued run is failed with a diagnostic.
+- Hardened PGMQ worker startup: it now distinguishes a legacy RUNNING run from a PGMQ-owned run by requiring a CLAIMED continuation whose claim token matches the run lease token. A worker restart no longer rejects a valid in-flight PGMQ lease merely because the run is RUNNING.
+- Added focused tests for checkpoint rollback and inactive/stale continuation reconciliation.
+
+These are source changes only. They have not been typechecked or tested against PostgreSQL. PGMQ remains disabled in production, and no Supabase schema or Railway service was changed.
