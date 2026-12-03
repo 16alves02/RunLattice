@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 
 export const WORKFLOW_CONTINUATION_QUEUE = "workflow_continuations";
 export const DEFAULT_CONTINUATION_VISIBILITY_SECONDS = 120;
+export const CONTINUATION_REDELIVERY_WARNING_COUNT = 5;
 
 type ContinuationQueueDatabase = Pick<PrismaClient, "$queryRaw" | "workflowRunContinuation" | "workflowRun">;
 
@@ -21,6 +22,7 @@ interface ConsumeContinuationDependencies {
 
 interface PgmqMessage {
   msg_id: bigint;
+  read_ct: number;
   message: Prisma.JsonValue;
 }
 
@@ -89,6 +91,13 @@ export async function consumeWorkflowContinuationBatch(
       await archiveMessage(database, message.msg_id);
       acknowledged += 1;
       continue;
+    }
+
+    if (message.read_ct >= CONTINUATION_REDELIVERY_WARNING_COUNT) {
+      console.warn("[worker] PGMQ continuation has been delivered repeatedly; leaving it available for durable-state reconciliation:", {
+        continuationId,
+        readCount: message.read_ct,
+      });
     }
 
     let result: ContinuationResult;
