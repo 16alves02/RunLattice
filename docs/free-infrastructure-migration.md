@@ -331,3 +331,11 @@ These are source changes only. They have not been typechecked or tested against 
 - The matching Prisma update is constrained to the same fallback ordering: first stale heartbeat, then null heartbeat with stale `startedAt`, then null heartbeat and null `startedAt` with stale `createdAt`.
 - Added a focused unit test for the legacy null-heartbeat path and assertions for the fallback query and update predicate.
 - This remains a source-only change. The tests have not been executed, and no production database was modified.
+
+
+### Ninth-pass review: continuation schema/migration alignment (2026-12-03)
+
+- A source review found that `prisma/schema.prisma` and the original `20261202193000_add_workflow_run_continuations` migration were inconsistent. The Prisma model declared the continuation status enum, claim token, claim timestamp, and completion timestamp, but the original SQL migration created none of them.
+- Added the follow-up migration `20261203120000_complete_workflow_continuation_state` to create the PostgreSQL enum, add the four missing columns, and add the unique claim-token index plus the status/createdAt index.
+- This closes a concrete schema mismatch in the branch; it does not prove that the migration chain applies cleanly. Prisma migration validation and a fresh PostgreSQL migration replay are still required before any database is changed.
+- No Supabase migration was applied, no PGMQ extension/queue was enabled, and no Railway service or production setting was changed.
