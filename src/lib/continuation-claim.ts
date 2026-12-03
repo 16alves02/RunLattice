@@ -43,7 +43,7 @@ export async function claimWorkflowContinuation(
     `;
     const reference = references[0];
     if (!reference || !reference.organizationId) {
-      return { claimed: false, reason: "not_found" };
+      return { claimed: false as const, reason: "not_found" as const };
     }
 
     const organizationId = reference.organizationId;
@@ -74,7 +74,7 @@ export async function claimWorkflowContinuation(
     const run = runs[0];
     if (!run || run.organizationId !== organizationId || run.workflowStatus !== "ACTIVE"
       || run.runStatus !== "QUEUED" || !run.currentNodeId) {
-      return { claimed: false, reason: "not_ready" };
+      return { claimed: false as const, reason: "not_ready" as const };
     }
 
     const continuations = await transaction.$queryRaw<Array<{
@@ -100,7 +100,7 @@ export async function claimWorkflowContinuation(
       WHERE r."status" = 'RUNNING' AND w."organizationId" = ${organizationId}
     `;
     if ((runningRows[0]?.count ?? 0) >= input.concurrencyLimit) {
-      return { claimed: false, reason: "capacity" };
+      return { claimed: false as const, reason: "capacity" as const };
     }
 
     const runUpdated = await transaction.$executeRaw`
