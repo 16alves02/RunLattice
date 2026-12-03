@@ -707,3 +707,15 @@ Remaining limitations and validation:
 - No local typecheck, lint, test, Prisma validation/generation, build, live Google/Slack OAuth, production database, Railway configuration, deployment, GitHub Actions, or `main` branch change was performed. No runtime success is claimed.
 
 - Final token-rotation consistency pass: reconnect callbacks now re-read the stored credential ciphertext after acquiring the per-connection lock, so they cannot overwrite a freshly rotated Slack refresh token (or a concurrently refreshed Google credential) with a stale value. Slack authorization responses must provide expiry and refresh token together; refreshed Slack credentials must still be bot tokens with `chat:write` granted. OAuth-state expiry cleanup is scoped to the current workspace.
+
+
+### Thirty-ninth-pass review: outbound HTTP execution and workflow API data minimization (2026-12-03)
+
+- Fixed an outbound HTTP resource-exhaustion gap: the previous ten-second socket timeout was an inactivity timeout and could be extended indefinitely by a peer that trickled response bytes. The request now has one absolute ten-second deadline covering DNS resolution, connection, and response streaming, using a remaining-time DNS bound and an abort signal on the HTTPS request.
+- Expanded the non-public address denylist to include additional special-use IPv4 ranges (`192.31.196.0/24`, `192.52.193.0/24`, `192.175.48.0/24`) and the IPv6 documentation prefix `3fff::/20`. The resolver continues to reject a hostname if any answer is non-public and pins the selected public address for TLS.
+- Found and fixed an API data-minimization defect: `GET /api/workflows` previously spread full workflow records, including encrypted webhook-secret ciphertext. It now selects only list fields and the run count.
+- `GET /api/workflows/[id]` previously included full run records, which exposed internal `executionContext` and lease metadata to workspace members. The builder does not use run history from this endpoint, so it now returns only the explicit workflow fields it needs and no run records.
+- Workflow creation and update responses now use explicit safe field selections. Manual run creation returns only the run ID, status, and creation time rather than the complete internal run record.
+- Confirmed that the execution inspector reads only persisted step results and output; HTTP mapped response values remain in the private worker execution context for downstream workflow steps, but are not included in run history output or the workflow API response. The run detail page does not select `executionContext` or `leaseToken`.
+- Added tests for additional reserved IP ranges, DNS resolution timeout, safe workflow list/detail responses, and the absence of internal execution state in workflow detail responses. These tests have not been executed.
+- No local typecheck, lint, test, build, live outbound HTTP request, production database, Railway configuration, deployment, GitHub Actions, or `main` branch change was performed. No runtime success is claimed.
