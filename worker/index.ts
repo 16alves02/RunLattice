@@ -864,6 +864,8 @@ async function consumePgmqContinuations() {
   if (!pgmqExecutionEnabled || !pgmqReady) return;
   try {
     const result = await consumeWorkflowContinuationBatch(prisma, {
+      batchSize: 1,
+      visibilityTimeoutSeconds: 120,
       execute: (continuationId) => executeWorkflowContinuation(prisma, {
         continuationId,
         leaseToken: randomUUID(),
