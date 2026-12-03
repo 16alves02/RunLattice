@@ -88,8 +88,9 @@ export async function GET(request: Request) {
 
     const expiresIn = "expires_in" in tokenData ? tokenData.expires_in : undefined;
     const refreshTokenValue = "refresh_token" in tokenData ? tokenData.refresh_token : undefined;
-    if (expiresIn !== undefined && (typeof expiresIn !== "number" || expiresIn < 60 || expiresIn > 86_400
-      || typeof refreshTokenValue !== "string" || !refreshTokenValue)) {
+    if ((expiresIn === undefined) !== (refreshTokenValue === undefined)
+      || (expiresIn !== undefined && (typeof expiresIn !== "number" || expiresIn < 60 || expiresIn > 86_400
+        || typeof refreshTokenValue !== "string" || !refreshTokenValue))) {
       return redirectToIntegrations("error", "invalid_token_response");
     }
     const teamId = tokenData.team.id;
