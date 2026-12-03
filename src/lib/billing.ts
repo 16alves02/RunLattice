@@ -51,7 +51,11 @@ export async function getWorkspaceEntitlements(organizationId: string, now = new
   };
 }
 
-export async function syncStripeSubscription(subscription: Stripe.Subscription, knownOrganizationId?: string) {
+export async function syncStripeSubscription(
+  subscription: Stripe.Subscription,
+  knownOrganizationId: string | undefined,
+  eventCreatedAt: Date,
+) {
   const customerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
   const existingCustomer = await prisma.billingCustomer.findUnique({ where: { stripeCustomerId: customerId } });
   const organizationId = existingCustomer?.organizationId || knownOrganizationId || subscription.metadata.organizationId;
@@ -86,32 +90,44 @@ export async function syncStripeSubscription(subscription: Stripe.Subscription, 
   const plan: BillingPlan = mappedPlan;
   const billingInterval = billingItem?.price.recurring?.interval === "year" ? "year" : "month";
 
-  await prisma.billingSubscription.upsert({
-    where: { organizationId },
-    create: {
-      organizationId,
-      stripeSubscriptionId: subscription.id,
-      stripeCustomerId: customerId,
-      stripePriceId: priceId,
-      billingInterval,
-      plan,
-      status: subscription.status,
-      currentPeriodStart: fromUnixTimestamp(billingItem?.current_period_start),
-      currentPeriodEnd: fromUnixTimestamp(billingItem?.current_period_end),
-      cancelAtPeriodEnd: subscription.cancel_at_period_end,
-      trialEndsAt: fromUnixTimestamp(subscription.trial_end),
-    },
-    update: {
-      stripeSubscriptionId: subscription.id,
-      stripeCustomerId: customerId,
-      stripePriceId: priceId,
-      billingInterval,
-      plan,
-      status: subscription.status,
-      currentPeriodStart: fromUnixTimestamp(billingItem?.current_period_start),
-      currentPeriodEnd: fromUnixTimestamp(billingItem?.current_period_end),
-      cancelAtPeriodEnd: subscription.cancel_at_period_end,
-      trialEndsAt: fromUnixTimestamp(subscription.trial_end),
-    },
+  await prisma.$transaction(async (transaction) => {
+    // Serialize subscription snapshots per workspace so an older Stripe event
+    // cannot overwrite a newer event that was committed concurrently.
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
+    const current = await transaction.billingSubscription.findUnique({ where: { organizationId } });
+    if (current?.stripeEventCreatedAt && current.stripeEventCreatedAt.getTime() > eventCreatedAt.getTime()) {
+      return;
+    }
+
+    await transaction.billingSubscription.upsert({
+      where: { organizationId },
+      create: {
+        organizationId,
+        stripeSubscriptionId: subscription.id,
+        stripeCustomerId: customerId,
+        stripePriceId: priceId,
+        billingInterval,
+        plan,
+        status: subscription.status,
+        currentPeriodStart: fromUnixTimestamp(billingItem?.current_period_start),
+        currentPeriodEnd: fromUnixTimestamp(billingItem?.current_period_end),
+        cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        trialEndsAt: fromUnixTimestamp(subscription.trial_end),
+        stripeEventCreatedAt: eventCreatedAt,
+      },
+      update: {
+        stripeSubscriptionId: subscription.id,
+        stripeCustomerId: customerId,
+        stripePriceId: priceId,
+        billingInterval,
+        plan,
+        status: subscription.status,
+        currentPeriodStart: fromUnixTimestamp(billingItem?.current_period_start),
+        currentPeriodEnd: fromUnixTimestamp(billingItem?.current_period_end),
+        cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        trialEndsAt: fromUnixTimestamp(subscription.trial_end),
+        stripeEventCreatedAt: eventCreatedAt,
+      },
+    });
   });
 }
