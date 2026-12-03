@@ -83,7 +83,7 @@ export async function persistRunStepCheckpoint(
           status: "CLAIMED",
           claimToken: input.leaseToken,
         },
-        data: { status: "COMPLETED", completedAt: finishedAt },
+        data: { status: "COMPLETED", completedAt: finishedAt, claimToken: null },
       });
       if (continuationUpdate.count !== 1) {
         throw new Error("The claimed continuation changed before its checkpoint completed.");
