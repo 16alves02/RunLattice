@@ -565,3 +565,25 @@ Reviewed the Stripe webhook route, subscription synchronization, entitlement res
 - Added additive migration 20261203140000_harden_stripe_event_processing. It has been committed to the migration branch only and has not been applied to Supabase.
 
 Important remaining limitations: the event lease is time-bounded and currently set to 120 seconds; the Stripe SDK timeout is 15 seconds with bounded retries, but a production fault-injection test should verify lease expiry/reclaim behavior. The timestamp fence compares Stripe's second-resolution event.created value; events for the same subscription created in the same second are not totally ordered by this field. Webhook event handlers must remain idempotent if a process crashes after applying the subscription update but before marking StripeEvent processed. Integration tests, Prisma generation, typecheck, lint, and build have not been executed. No production config, Supabase database, Railway service, deployment, GitHub Actions, or main-branch file was changed.
+
+
+## Twenty-ninth-pass hardening: checkout, customer mapping, and trial lifecycle (2026-12-03)
+
+Reviewed the authenticated billing route, workspace role checks, Stripe customer/checkout/portal operations, subscription webhook synchronization, plan-price mapping, and billing schema.
+
+- Checkout remains restricted to an authenticated workspace owner/admin. The requested workspace is taken from the verified session membership, never from a client-supplied organization ID.
+- Added a workspace-scoped PostgreSQL advisory lock around checkout reservation. A durable checkout request ID is committed before the Stripe Checkout API call and is used as the Stripe idempotency key. Concurrent requests cannot create separate sessions; a fresh reservation returns a conflict, and a stale reservation retries with the same idempotency key so a crash after Stripe creates the session does not create another subscription session.
+- A still-open checkout session for the same price is reused. A still-open session for a different price is not silently replaced; the user must finish or cancel it first. Expired sessions rotate to a new request ID.
+- Checkout session ID, selected Price ID, expiry, request ID, and request timestamp are persisted on BillingCustomer. The additive migration is 20261203150000_harden_checkout_reservations.
+- Stripe customer-to-workspace association is now immutable in the subscription synchronizer. A Stripe customer already mapped to another workspace, or a workspace already mapped to another Stripe customer, is rejected instead of silently reassigning the billing identity.
+- Checkout completion also validates both directions of the customer/workspace mapping before syncing a subscription. A completed checkout clears the matching pending session fields.
+- Trial eligibility is now tracked once per workspace. The first actual trialing subscription records trialUsedAt; subsequent checkout sessions omit the 14-day trial. Abandoned checkout sessions do not consume the trial.
+- The customer portal is created only for the Stripe customer already associated with the authenticated workspace. Portal permissions and allowed plan changes remain configured in Stripe Dashboard and require a separate live configuration audit.
+- Added an integration test asserting that the first trialing subscription marks the workspace's trial as used.
+
+Remaining limitations and validation:
+- No automated route-level test currently exercises concurrent checkout HTTP requests or Stripe idempotency replay. Those need an isolated Stripe test-mode integration run.
+- A checkout reservation can remain in progress for up to 120 seconds after a process crash; a retry then reuses the same Stripe idempotency key.
+- Existing production records need a backfill/review for any prior trial usage before the new trialUsedAt field is applied; this migration is additive and does not infer historical trials.
+- Stripe Billing Portal product/price switching, cancellation timing, proration, and tax behavior are configured in the Stripe Dashboard and cannot be proven from repository source alone.
+- No tests, Prisma generation, typecheck, lint, or build have been run. The migration is committed to the branch only; it has not been applied to Supabase. No deployment, production configuration, Railway, GitHub Actions, or main changes were made.
