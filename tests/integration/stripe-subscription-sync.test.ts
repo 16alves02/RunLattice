@@ -243,6 +243,39 @@ describe("Stripe subscription synchronization", () => {
     expect(resolveEntitledPlan(stored, new Date())).toBe("pro");
   });
 
+  it("does not let a second active Stripe subscription replace the workspace subscription", async () => {
+    organizationId = randomUUID();
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Subscription identity test", slug: `billing-identity-${organizationId}` },
+    });
+    const customerId = `cus_identity_${randomUUID()}`;
+    const originalSubscriptionId = `sub_original_${randomUUID()}`;
+
+    const first = await deliver(subscriptionEvent({
+      eventId: `evt_original_${randomUUID()}`,
+      subscriptionId: originalSubscriptionId,
+      customerId,
+      organizationId,
+      priceId: "price_test_pro_month",
+      interval: "month",
+    }));
+    expect(first.status).toBe(200);
+
+    const conflicting = await deliver(subscriptionEvent({
+      eventId: `evt_conflicting_${randomUUID()}`,
+      subscriptionId: `sub_conflicting_${randomUUID()}`,
+      customerId,
+      organizationId,
+      priceId: "price_test_pro_year",
+      interval: "year",
+    }));
+    expect(conflicting.status).toBe(500);
+
+    const stored = await prisma.billingSubscription.findUniqueOrThrow({ where: { organizationId } });
+    expect(stored.stripeSubscriptionId).toBe(originalSubscriptionId);
+    expect(stored.stripePriceId).toBe("price_test_pro_month");
+  });
+
   it("does not grant a paid plan from metadata when the Stripe Price ID is unconfigured", async () => {
     organizationId = randomUUID();
     await prisma.organization.create({
