@@ -48,6 +48,8 @@ describe("claimWorkflowContinuation", () => {
     });
     expect(database.$transaction).toHaveBeenCalledOnce();
     expect(queryRaw).toHaveBeenCalledTimes(5);
+    expect(queryRaw.mock.calls[1][0].join("")).toContain("pg_advisory_xact_lock(hashtextextended(");
+    expect(queryRaw.mock.calls[1][1]).toBe("org-1");
     expect(queryRaw.mock.calls[2][0].join("")).toContain("FOR UPDATE OF r, w");
     expect(executeRaw).toHaveBeenCalledTimes(2);
   });
