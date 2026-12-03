@@ -211,4 +211,40 @@ describe("Better Auth organization invitation lifecycle", () => {
     })).toBe(0);
   });
 
+  it("protects the only workspace owner from leaving, removal, or self-demotion", async () => {
+    const suffix = randomUUID();
+    const owner = await createIdentity(`sole-owner-${suffix}@example.test`);
+    userIds.push(owner.id);
+    const created = await post("/organization/create", owner.cookie, {
+      name: "Sole Owner Workspace",
+      slug: `sole-owner-${suffix}`,
+    });
+    expect(created.status).toBe(200);
+    const organization = await created.json() as { id: string };
+    const membership = await prisma.member.findUniqueOrThrow({
+      where: { organizationId_userId: { organizationId: organization.id, userId: owner.id } },
+    });
+
+    const leave = await post("/organization/leave", owner.cookie, { organizationId: organization.id });
+    expect(leave.status).not.toBe(200);
+
+    const removeSelf = await post("/organization/remove-member", owner.cookie, {
+      organizationId: organization.id,
+      memberIdOrEmail: owner.id,
+    });
+    expect(removeSelf.status).not.toBe(200);
+
+    const demoteSelf = await post("/organization/update-member-role", owner.cookie, {
+      organizationId: organization.id,
+      memberId: membership.id,
+      role: "member",
+    });
+    expect(demoteSelf.status).not.toBe(200);
+
+    const unchanged = await prisma.member.findUniqueOrThrow({
+      where: { organizationId_userId: { organizationId: organization.id, userId: owner.id } },
+    });
+    expect(unchanged.role).toBe("owner");
+  });
+
 });
