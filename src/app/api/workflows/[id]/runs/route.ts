@@ -66,6 +66,7 @@ export async function POST(request: Request, context: RouteContext) {
           ...createInitialWorkflowExecutionState(workflow.definition, input as Prisma.InputJsonValue),
           outboxEvent: { create: {} },
         },
+        select: { id: true, status: true, createdAt: true },
       }),
     });
     if (!quota.allowed) {
