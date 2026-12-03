@@ -12,7 +12,7 @@ type InvitationDetails = {
   status: string;
   expiresAt: string | Date;
   organizationId: string;
-  organization?: { name?: string };
+  organizationName: string;
 };
 
 export default function AcceptInvitationPage() {
@@ -78,7 +78,7 @@ export default function AcceptInvitationPage() {
     <h1>Workspace invitation</h1>
     {sessionPending || (session?.user && !invitation && !error) ? <p className="subtitle" role="status">Checking your invitation…</p> : null}
     {!sessionPending && !session?.user && !error ? <p className="subtitle">Sign in with the email address that received this invitation. You can also create an account using that same address.</p> : null}
-    {invitation ? <p className="subtitle">You have been invited to join <strong>{invitation.organization?.name || "a RunLattice workspace"}</strong> as <strong>{invitation.email}</strong>.</p> : null}
+    {invitation ? <p className="subtitle">You have been invited to join <strong>{invitation.organizationName || "a RunLattice workspace"}</strong> as <strong>{invitation.email}</strong>.</p> : null}
     {expired ? <p className="auth-error" role="alert">This invitation has expired. Ask the workspace owner or an administrator to send a new one.</p> : null}
     {error ? <p className="auth-error" role="alert">{error}</p> : null}
     {!sessionPending && !session?.user && !error ? <div className="auth-form">
