@@ -24,6 +24,7 @@ export async function DELETE(request: Request, context: RouteContext) {
       const googleResult = await prisma.$transaction(async (transaction) => {
         // Serialize revocation with OAuth reconnects, which use the workspace lock.
         await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+        await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
         const current = await transaction.integrationConnection.findFirst({
           where: { id, organizationId: access.context.organizationId, provider: "google" },
           select: { id: true, credentialsCiphertext: true },
