@@ -321,3 +321,5 @@ The next implementation unit remains the continuation lifecycle: durable claim t
 - Added focused tests for checkpoint rollback and inactive/stale continuation reconciliation.
 
 These are source changes only. They have not been typechecked or tested against PostgreSQL. PGMQ remains disabled in production, and no Supabase schema or Railway service was changed.
+
+- The continuation claim now locks both the run row and its workflow row after taking the workspace advisory lock. This prevents a concurrent workflow pause/deactivation from racing past the active-state check during admission.
