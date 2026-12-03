@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
-import { ensureActiveWorkspace } from "@/lib/auth-workspace-client";
+import { ensureActiveWorkspace, getSafeInternalPath } from "@/lib/auth-workspace-client";
 import { BrandLogo } from "@/components/brand-logo";
 
 export default function SignInPage() {
@@ -19,8 +19,7 @@ export default function SignInPage() {
     setError("");
     setLoading(true);
     try {
-      const requestedDestination = new URLSearchParams(window.location.search).get("callbackURL");
-      const destination = requestedDestination?.startsWith("/") && !requestedDestination.startsWith("//") ? requestedDestination : "/";
+      const destination = getSafeInternalPath(new URLSearchParams(window.location.search).get("callbackURL"), "/");
       const result = await authClient.signIn.email({ email, password, callbackURL: destination });
       if (result.error) throw new Error(result.error.message || "Unable to sign in. Check your details.");
       if (!destination.startsWith("/accept-invitation")) await ensureActiveWorkspace("Personal workspace");
