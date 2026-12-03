@@ -43,10 +43,22 @@ async function handleEvent(event: Stripe.Event): Promise<{
       const stripeCustomerId = customerId(session.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
       const subscriptionId = typeof session.subscription === "string" ? session.subscription : session.subscription?.id;
       if (!organizationId || !stripeCustomerId || !subscriptionId) return {};
+      const [customerByWorkspace, customerByStripeId] = await Promise.all([
+        prisma.billingCustomer.findUnique({ where: { organizationId } }),
+        prisma.billingCustomer.findUnique({ where: { stripeCustomerId } }),
+      ]);
+      if (customerByWorkspace && customerByWorkspace.stripeCustomerId !== stripeCustomerId) {
+        throw new Error("Checkout customer does not match the workspace's registered Stripe customer.");
+      }
+      if (customerByStripeId && customerByStripeId.organizationId !== organizationId) {
+        throw new Error("Stripe customer is already assigned to another workspace.");
+      }
       await prisma.billingCustomer.upsert({
         where: { organizationId },
         create: { organizationId, stripeCustomerId },
-        update: { stripeCustomerId },
+        update: customerByWorkspace?.checkoutSessionId === session.id
+          ? { checkoutSessionId: null, checkoutPriceId: null, checkoutExpiresAt: null }
+          : {},
       });
       const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
       await syncStripeSubscription(subscription, organizationId, new Date(event.created * 1000));
