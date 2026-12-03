@@ -13,10 +13,12 @@ describe("stale workflow run recovery", () => {
     const runUpdateMany = vi.fn().mockResolvedValue({ count: 2 });
     const runFindMany = vi.fn().mockResolvedValue([{ id: "run-1" }, { id: "run-2" }]);
     const stepUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const continuationUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     const transaction = {
       $queryRaw: queryRaw,
       workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
       workflowRunStep: { updateMany: stepUpdateMany },
+      workflowRunContinuation: { updateMany: continuationUpdateMany },
     };
     const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
 
@@ -54,6 +56,13 @@ describe("stale workflow run recovery", () => {
         status: "FAILED",
         finishedAt: now,
         error: "The worker stopped before this step completed.",
+      },
+    });
+    expect(continuationUpdateMany).toHaveBeenCalledWith({
+      where: { runId: { in: ["run-1", "run-2"] }, status: "CLAIMED" },
+      data: {
+        status: "FAILED",
+        lastError: "The worker lease expired before this continuation completed.",
       },
     });
   });
