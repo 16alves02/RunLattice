@@ -131,6 +131,31 @@ describe("claimWorkflowContinuation", () => {
   });
 
 
+  it("rolls back inactive-workflow cleanup if either terminal update misses its row", async () => {
+    const { database, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: "node-2",
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "PAUSED",
+      }],
+      [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
+    ], [0, 1]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+      concurrencyLimit: 3,
+      now,
+    })).rejects.toThrow("inactive workflow cancellation could not be persisted atomically");
+
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+  });
+
   it("fails and finalizes a dispatched continuation when the queued run has no cursor", async () => {
     const { database, executeRaw } = createDatabase([
       [{ runId: "run-1", organizationId: "org-1" }],
