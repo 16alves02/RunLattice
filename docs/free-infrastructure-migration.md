@@ -491,3 +491,17 @@ This is source-level implementation only. Tests have not been executed; no datab
 - Added regression tests for workspace reassignment during claim and for rollback when the continuation claim update misses its row.
 - Unit mocks cannot prove real lock scheduling or transaction rollback behavior. A PostgreSQL integration test with two concurrent claim transactions, a concurrent legacy admission, and dispatcher/recovery contention remains required. Tests, typecheck, lint, and database integration tests have not been executed.
 - No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
+
+
+## Twenty-fourth-pass review: dispatcher and worker concurrency (2026-12-03)
+
+Reviewed the PGMQ dispatcher, continuation claim transaction, legacy BullMQ admission path, consumer acknowledgement behavior, stale recovery, and Prisma continuation/step schema.
+
+- The PGMQ dispatcher selects only PENDING continuations whose run is QUEUED and whose node matches the persisted cursor. It locks continuation rows with FOR UPDATE OF c SKIP LOCKED, so concurrent dispatchers do not publish the same row concurrently.
+- pgmq.send and the PENDING-to-DISPATCHED transition execute inside the same PostgreSQL transaction. A failure rolls back both queue publication and state transition.
+- PGMQ claims and legacy BullMQ admissions use the same transaction-scoped workspace advisory-lock key derived from organizationId. Both count RUNNING runs only after acquiring that lock, preserving the workspace concurrency ceiling when the workflow remains in the same workspace during admission.
+- PGMQ additionally locks the run and workflow rows before locking the continuation row, then fences the claim with the QUEUED run state, persisted cursor, DISPATCHED continuation state, and matching lease/claim token.
+- Capacity deferrals and non-terminal duplicate deliveries remain unacknowledged. Terminal outcomes are acknowledged only after the database reports the corresponding terminal state; malformed payloads are archived for inspection.
+- Stale recovery uses row locking with SKIP LOCKED. It releases a claim only when the matching lease/cursor exists and no RUNNING step ledger was created; otherwise it fails closed and never automatically replays an uncertain external action.
+
+No source change was made in this pass because the reviewed stable-workspace admission paths already share the same advisory lock and state fences. This was a source-level review only: unit tests, multi-process PostgreSQL contention tests, PGMQ visibility/redelivery integration tests, and live cutover tests have not been run. Workflow reassignment during admission remains a case requiring dedicated integration coverage before enabling the PGMQ provider in production.
