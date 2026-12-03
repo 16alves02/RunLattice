@@ -36,28 +36,21 @@ export async function GET(request: Request) {
 
   try {
     const now = new Date();
-    await prisma.slackOAuthState.deleteMany({ where: { expiresAt: { lt: now } } });
-    const pendingStates = await prisma.slackOAuthState.count({
-      where: {
-        userId: access.context.userId,
-        organizationId: access.context.organizationId,
-        consumedAt: null,
-        expiresAt: { gt: now },
-      },
-    });
-    if (pendingStates >= 5) {
-      return NextResponse.json({ error: "Too many Slack authorization attempts are already pending. Finish or wait for an existing attempt to expire." }, { status: 429 });
-    }
-
     const { state, stateHash } = createSlackOAuthState();
-    await prisma.slackOAuthState.create({
-      data: {
-        stateHash,
-        userId: access.context.userId,
-        organizationId: access.context.organizationId,
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-      },
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const created = await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+      await transaction.slackOAuthState.deleteMany({ where: { expiresAt: { lt: now } } });
+      const pendingStates = await transaction.slackOAuthState.count({
+        where: { userId: access.context.userId, organizationId: access.context.organizationId, consumedAt: null, expiresAt: { gt: now } },
+      });
+      if (pendingStates >= 5) return false;
+      await transaction.slackOAuthState.create({
+        data: { stateHash, userId: access.context.userId, organizationId: access.context.organizationId, expiresAt },
+      });
+      return true;
     });
+    if (!created) return NextResponse.json({ error: "Too many Slack authorization attempts are already pending. Finish or wait for an existing attempt to expire." }, { status: 429 });
 
     const authorization = createSlackAuthorizationUrl(config.clientId, config.redirectUri, state);
     return NextResponse.redirect(authorization, { status: 302 });
