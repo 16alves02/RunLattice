@@ -5,6 +5,7 @@ import { POST } from "../../src/app/api/billing/webhook/route";
 import { prisma } from "../../src/lib/prisma";
 import { getStripe } from "../../src/lib/stripe";
 import { resolveEntitledPlan } from "../../src/lib/billing-core";
+import { syncStripeSubscription } from "../../src/lib/billing";
 
 const stripe = new Stripe("sk_test_runlattice_integration_key");
 const webhookSecret = "whsec_runlattice_subscription_sync_test";
