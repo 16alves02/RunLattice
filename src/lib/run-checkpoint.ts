@@ -12,6 +12,7 @@ interface PersistRunStepCheckpointInput {
   enqueueContinuation?: boolean;
   yieldRunToQueue?: boolean;
   completeRun?: boolean;
+  continuationId?: string;
 }
 
 /**
@@ -70,6 +71,21 @@ export async function persistRunStepCheckpoint(
     });
     if (runUpdate.count !== 1) {
       throw new Error("Execution lease changed while persisting a step checkpoint.");
+    }
+
+    if (input.continuationId) {
+      const continuationUpdate = await transaction.workflowRunContinuation.updateMany({
+        where: {
+          id: input.continuationId,
+          runId: input.runId,
+          status: "CLAIMED",
+          claimToken: input.leaseToken,
+        },
+        data: { status: "COMPLETED", completedAt: finishedAt },
+      });
+      if (continuationUpdate.count !== 1) {
+        throw new Error("The claimed continuation changed before its checkpoint completed.");
+      }
     }
 
     // The continuation intent is committed atomically with the checkpoint.
