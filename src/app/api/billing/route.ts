@@ -86,22 +86,27 @@ export async function POST(request: Request) {
         throw new Error("BILLING_CUSTOMER_CHANGED");
       }
 
-      if (currentCustomer.checkoutSessionId && currentCustomer.checkoutExpiresAt && currentCustomer.checkoutExpiresAt > new Date()) {
-        const pending = await stripe.checkout.sessions.retrieve(currentCustomer.checkoutSessionId);
-        if (pending.status === "open" && currentCustomer.checkoutPriceId === priceId) {
-          return { kind: "existing" as const, sessionId: pending.id };
+      const now = new Date();
+      let rotateRequestId = false;
+      if (currentCustomer.checkoutSessionId) {
+        if (currentCustomer.checkoutExpiresAt && currentCustomer.checkoutExpiresAt > now) {
+          const pending = await stripe.checkout.sessions.retrieve(currentCustomer.checkoutSessionId);
+          if (pending.status === "open" && currentCustomer.checkoutPriceId === priceId) {
+            return { kind: "existing" as const, sessionId: pending.id };
+          }
+          if (pending.status === "open") throw new Error("PENDING_CHECKOUT_DIFFERENT_PLAN");
+          if (pending.status === "complete") throw new Error("CHECKOUT_ALREADY_COMPLETED");
         }
-        if (pending.status === "open") throw new Error("PENDING_CHECKOUT_DIFFERENT_PLAN");
-        if (pending.status === "complete") throw new Error("CHECKOUT_ALREADY_COMPLETED");
+        rotateRequestId = true;
       }
 
-      const now = new Date();
-      const requestIsFresh = currentCustomer.checkoutRequestId
+      const requestIsFresh = !rotateRequestId
+        && currentCustomer.checkoutRequestId
         && currentCustomer.checkoutRequestedAt
         && currentCustomer.checkoutRequestedAt.getTime() > now.getTime() - 120_000;
       if (requestIsFresh) throw new Error("CHECKOUT_CREATION_IN_PROGRESS");
 
-      const requestId = currentCustomer.checkoutRequestId ?? randomUUID();
+      const requestId = rotateRequestId ? randomUUID() : currentCustomer.checkoutRequestId ?? randomUUID();
       await transaction.billingCustomer.update({
         where: { organizationId: access.context.organizationId },
         data: {
