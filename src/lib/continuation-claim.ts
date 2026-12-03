@@ -1,0 +1,142 @@
+import type { PrismaClient } from "@prisma/client";
+
+type ContinuationClaimDatabase = Pick<PrismaClient, "$transaction">;
+
+interface ClaimWorkflowContinuationInput {
+  continuationId: string;
+  leaseToken: string;
+  concurrencyLimit: number;
+  now?: Date;
+}
+
+type ContinuationClaimResult =
+  | { claimed: true; runId: string; workflowId: string; nodeId: string; organizationId: string }
+  | { claimed: false; reason: "not_found" | "not_ready" | "capacity" };
+
+/**
+ * Claims a dispatched continuation and its queued run in one transaction.
+ *
+ * Lock order deliberately matches the legacy worker: workspace advisory lock,
+ * then run row, then continuation row. This avoids inversion with the existing
+ * admission path while fencing duplicate queue messages at the database layer.
+ */
+export async function claimWorkflowContinuation(
+  database: ContinuationClaimDatabase,
+  input: ClaimWorkflowContinuationInput,
+): Promise<ContinuationClaimResult> {
+  if (!Number.isInteger(input.concurrencyLimit) || input.concurrencyLimit < 1) {
+    throw new Error("The workspace concurrency limit must be a positive integer.");
+  }
+
+  const now = input.now ?? new Date();
+
+  return database.$transaction(async (transaction) => {
+    const references = await transaction.$queryRaw<Array<{
+      runId: string;
+      organizationId: string | null;
+    }>>`
+      SELECT c."runId", w."organizationId"
+      FROM "WorkflowRunContinuation" c
+      INNER JOIN "WorkflowRun" r ON r."id" = c."runId"
+      INNER JOIN "Workflow" w ON w."id" = r."workflowId"
+      WHERE c."id" = ${input.continuationId}
+    `;
+    const reference = references[0];
+    if (!reference || !reference.organizationId) {
+      return { claimed: false, reason: "not_found" };
+    }
+
+    const organizationId = reference.organizationId;
+    await transaction.$queryRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))
+    `;
+
+    const runs = await transaction.$queryRaw<Array<{
+      id: string;
+      workflowId: string;
+      currentNodeId: string | null;
+      runStatus: string;
+      organizationId: string | null;
+      workflowStatus: string;
+    }>>`
+      SELECT
+        r."id",
+        r."workflowId",
+        r."currentNodeId",
+        r."status"::text AS "runStatus",
+        w."organizationId",
+        w."status"::text AS "workflowStatus"
+      FROM "WorkflowRun" r
+      INNER JOIN "Workflow" w ON w."id" = r."workflowId"
+      WHERE r."id" = ${reference.runId}
+      FOR UPDATE OF r
+    `;
+    const run = runs[0];
+    if (!run || run.organizationId !== organizationId || run.workflowStatus !== "ACTIVE"
+      || run.runStatus !== "QUEUED" || !run.currentNodeId) {
+      return { claimed: false, reason: "not_ready" };
+    }
+
+    const continuations = await transaction.$queryRaw<Array<{
+      id: string;
+      nodeId: string;
+      status: string;
+    }>>`
+      SELECT "id", "nodeId", "status"::text AS "status"
+      FROM "WorkflowRunContinuation"
+      WHERE "id" = ${input.continuationId} AND "runId" = ${reference.runId}
+      FOR UPDATE
+    `;
+    const continuation = continuations[0];
+    if (!continuation || continuation.status !== "DISPATCHED"
+      || continuation.nodeId !== run.currentNodeId) {
+      return { claimed: false, reason: "not_ready" };
+    }
+
+    const runningRows = await transaction.$queryRaw<Array<{ count: number }>>`
+      SELECT COUNT(*)::int AS "count"
+      FROM "WorkflowRun" r
+      INNER JOIN "Workflow" w ON w."id" = r."workflowId"
+      WHERE r."status" = 'RUNNING' AND w."organizationId" = ${organizationId}
+    `;
+    if ((runningRows[0]?.count ?? 0) >= input.concurrencyLimit) {
+      return { claimed: false, reason: "capacity" };
+    }
+
+    const runUpdated = await transaction.$executeRaw`
+      UPDATE "WorkflowRun"
+      SET "status" = 'RUNNING',
+          "leaseToken" = ${input.leaseToken},
+          "startedAt" = COALESCE("startedAt", ${now}),
+          "heartbeatAt" = ${now},
+          "error" = NULL
+      WHERE "id" = ${reference.runId}
+        AND "status" = 'QUEUED'
+        AND "currentNodeId" = ${continuation.nodeId}
+    `;
+    if (runUpdated !== 1) return { claimed: false, reason: "not_ready" };
+
+    const continuationUpdated = await transaction.$executeRaw`
+      UPDATE "WorkflowRunContinuation"
+      SET "status" = 'CLAIMED',
+          "claimToken" = ${input.leaseToken},
+          "claimedAt" = ${now},
+          "attempts" = "attempts" + 1
+      WHERE "id" = ${input.continuationId}
+        AND "runId" = ${reference.runId}
+        AND "status" = 'DISPATCHED'
+        AND "nodeId" = ${continuation.nodeId}
+    `;
+    if (continuationUpdated !== 1) {
+      throw new Error("Continuation state changed while acquiring the run lease.");
+    }
+
+    return {
+      claimed: true,
+      runId: reference.runId,
+      workflowId: run.workflowId,
+      nodeId: continuation.nodeId,
+      organizationId,
+    };
+  });
+}
