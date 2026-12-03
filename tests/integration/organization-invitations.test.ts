@@ -247,4 +247,41 @@ describe("Better Auth organization invitation lifecycle", () => {
     expect(unchanged.role).toBe("owner");
   });
 
+  it("serializes concurrent membership inserts at the database plan limit", async () => {
+    const suffix = randomUUID();
+    const owner = await createIdentity(`race-owner-${suffix}@example.test`);
+    userIds.push(owner.id);
+    const existing = await Promise.all([0, 1, 2].map(async (index) => {
+      const identity = await createIdentity(`race-existing-${index}-${suffix}@example.test`);
+      userIds.push(identity.id);
+      return identity;
+    }));
+    const contenders = await Promise.all([0, 1].map(async (index) => {
+      const identity = await createIdentity(`race-contender-${index}-${suffix}@example.test`);
+      userIds.push(identity.id);
+      return identity;
+    }));
+
+    const created = await post("/organization/create", owner.cookie, {
+      name: "Concurrent Capacity Workspace",
+      slug: `concurrent-capacity-${suffix}`,
+    });
+    expect(created.status).toBe(200);
+    const organization = await created.json() as { id: string };
+    await enableTeamPlan(organization.id);
+
+    for (const identity of existing) {
+      await prisma.member.create({
+        data: { id: randomUUID(), organizationId: organization.id, userId: identity.id, role: "member" },
+      });
+    }
+    expect(await prisma.member.count({ where: { organizationId: organization.id } })).toBe(4);
+
+    const attempts = await Promise.allSettled(contenders.map((identity) => prisma.member.create({
+      data: { id: randomUUID(), organizationId: organization.id, userId: identity.id, role: "member" },
+    })));
+    expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
+    expect(await prisma.member.count({ where: { organizationId: organization.id } })).toBe(5);
+  });
+
 });
