@@ -145,7 +145,7 @@ describe("executeWorkflowContinuation", () => {
 
   it("does not execute from an empty context when persisted state is missing", async () => {
     const { database, run } = createDatabase();
-    run.executionContext = null;
+    (run as { executionContext: unknown }).executionContext = null;
     const executeAction = vi.fn();
 
     const result = await executeWorkflowContinuation(database as never, {
