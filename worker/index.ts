@@ -25,6 +25,7 @@ import { isIntegrationActionAvailable } from "../src/lib/integrations";
 import { buildGmailRawMessage } from "../src/lib/gmail-message";
 import { parseGoogleSheetsAppendResponse, parseGoogleSheetsAppendValues, parseGoogleSheetsReadResponse, readGoogleSheetsJsonResponse } from "../src/lib/google-sheets";
 import { buildSlackMessagePayload, parseSlackMessageResponse } from "../src/lib/slack-message";
+import { assertBullMqWorkflowQueueDrained } from "../src/lib/queue-migration-readiness";
 
 const prisma = new PrismaClient();
 const databaseUrl = process.env.DATABASE_URL;
@@ -870,6 +871,9 @@ outboxTimer.unref();
 void dispatchOutbox();
 
 async function assertPgmqExecutionReady() {
+  // BullMQ and PGMQ must never compete for the same legacy run jobs during cutover.
+  await assertBullMqWorkflowQueueDrained(dispatchQueue);
+
   const queues = await prisma.$queryRaw<Array<{ queueExists: boolean }>>`
     SELECT EXISTS (
       SELECT 1 FROM pgmq.list_queues()
