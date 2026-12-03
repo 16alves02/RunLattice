@@ -11,14 +11,18 @@ describe("stale workflow run recovery", () => {
     const staleBefore = new Date(now.getTime() - STALE_RUN_HEARTBEAT_TIMEOUT_MS);
     const queryRaw = vi.fn().mockResolvedValue([{ id: "run-1" }, { id: "run-2" }]);
     const runUpdateMany = vi.fn().mockResolvedValue({ count: 2 });
-    const runFindMany = vi.fn().mockResolvedValue([{ id: "run-1" }, { id: "run-2" }]);
+    const runFindMany = vi.fn()
+      .mockResolvedValueOnce([{ id: "run-1", leaseToken: null, currentNodeId: null }, { id: "run-2", leaseToken: null, currentNodeId: null }])
+      .mockResolvedValueOnce([{ id: "run-1" }, { id: "run-2" }]);
     const stepUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     const continuationUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const continuationFindMany = vi.fn().mockResolvedValue([]);
+    const stepFindMany = vi.fn().mockResolvedValue([]);
     const transaction = {
       $queryRaw: queryRaw,
       workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
-      workflowRunStep: { updateMany: stepUpdateMany },
-      workflowRunContinuation: { updateMany: continuationUpdateMany },
+      workflowRunStep: { updateMany: stepUpdateMany, findMany: stepFindMany },
+      workflowRunContinuation: { updateMany: continuationUpdateMany, findMany: continuationFindMany },
     };
     const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
 
@@ -51,7 +55,7 @@ describe("stale workflow run recovery", () => {
         leaseToken: null,
       },
     });
-    expect(runFindMany).toHaveBeenCalledWith({
+    expect(runFindMany).toHaveBeenNthCalledWith(2, {
       where: { id: { in: ["run-1", "run-2"] }, status: "FAILED", finishedAt: now },
       select: { id: true },
     });
@@ -87,14 +91,18 @@ describe("stale workflow run recovery", () => {
     const now = new Date("2026-12-03T12:00:00.000Z");
     const queryRaw = vi.fn().mockResolvedValue([{ id: "legacy-run" }]);
     const runUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const runFindMany = vi.fn().mockResolvedValue([{ id: "legacy-run" }]);
+    const runFindMany = vi.fn()
+      .mockResolvedValueOnce([{ id: "legacy-run", leaseToken: null, currentNodeId: null }])
+      .mockResolvedValueOnce([{ id: "legacy-run" }]);
     const stepUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
     const continuationUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const continuationFindMany = vi.fn().mockResolvedValue([]);
+    const stepFindMany = vi.fn().mockResolvedValue([]);
     const transaction = {
       $queryRaw: queryRaw,
       workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
-      workflowRunStep: { updateMany: stepUpdateMany },
-      workflowRunContinuation: { updateMany: continuationUpdateMany },
+      workflowRunStep: { updateMany: stepUpdateMany, findMany: stepFindMany },
+      workflowRunContinuation: { updateMany: continuationUpdateMany, findMany: continuationFindMany },
     };
     const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
 
@@ -114,15 +122,73 @@ describe("stale workflow run recovery", () => {
     expect(continuationUpdateMany).toHaveBeenCalledOnce();
   });
 
+  it("releases a stale PGMQ claim when no step ledger was created", async () => {
+    const now = new Date("2026-12-03T13:00:00.000Z");
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "run-pre-step" }]);
+    const runUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const runFindMany = vi.fn().mockResolvedValue([{
+      id: "run-pre-step",
+      leaseToken: "lease-pre-step",
+      currentNodeId: "node-pre-step",
+    }]);
+    const continuationFindMany = vi.fn().mockResolvedValue([{
+      id: "continuation-pre-step",
+      runId: "run-pre-step",
+      nodeId: "node-pre-step",
+      claimToken: "lease-pre-step",
+    }]);
+    const stepFindMany = vi.fn().mockResolvedValue([]);
+    const stepUpdateMany = vi.fn();
+    const continuationUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = {
+      $queryRaw: queryRaw,
+      workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
+      workflowRunStep: { updateMany: stepUpdateMany, findMany: stepFindMany },
+      workflowRunContinuation: { updateMany: continuationUpdateMany, findMany: continuationFindMany },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+
+    await expect(recoverStaleWorkflowRuns(database as never, now)).resolves.toBe(1);
+
+    expect(runUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: "run-pre-step",
+        status: "RUNNING",
+        leaseToken: "lease-pre-step",
+        currentNodeId: "node-pre-step",
+      },
+      data: { status: "QUEUED", heartbeatAt: null, leaseToken: null },
+    });
+    expect(continuationUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: "continuation-pre-step",
+        runId: "run-pre-step",
+        status: "CLAIMED",
+        claimToken: "lease-pre-step",
+      },
+      data: {
+        status: "DISPATCHED",
+        claimToken: null,
+        claimedAt: null,
+        lastError: expect.stringContaining("before a workflow step was created"),
+      },
+    });
+    expect(stepUpdateMany).not.toHaveBeenCalled();
+    expect(queryRaw.mock.calls[0][0].join("")).toContain("FOR UPDATE SKIP LOCKED");
+  });
+
   it("does not update anything when no stale run is found", async () => {
     const queryRaw = vi.fn().mockResolvedValue([]);
     const runUpdateMany = vi.fn();
     const runFindMany = vi.fn();
     const stepUpdateMany = vi.fn();
+    const stepFindMany = vi.fn();
+    const continuationFindMany = vi.fn();
     const transaction = {
       $queryRaw: queryRaw,
       workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
-      workflowRunStep: { updateMany: stepUpdateMany },
+      workflowRunStep: { updateMany: stepUpdateMany, findMany: stepFindMany },
+      workflowRunContinuation: { findMany: continuationFindMany },
     };
     const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
 
@@ -136,12 +202,15 @@ describe("stale workflow run recovery", () => {
   it("does not reconcile steps if no run was transitioned", async () => {
     const queryRaw = vi.fn().mockResolvedValue([{ id: "run-1" }]);
     const runUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
-    const runFindMany = vi.fn();
+    const runFindMany = vi.fn().mockResolvedValueOnce([{ id: "run-1", leaseToken: null, currentNodeId: null }]);
     const stepUpdateMany = vi.fn();
+    const stepFindMany = vi.fn().mockResolvedValue([]);
+    const continuationFindMany = vi.fn().mockResolvedValue([]);
     const transaction = {
       $queryRaw: queryRaw,
       workflowRun: { updateMany: runUpdateMany, findMany: runFindMany },
-      workflowRunStep: { updateMany: stepUpdateMany },
+      workflowRunStep: { updateMany: stepUpdateMany, findMany: stepFindMany },
+      workflowRunContinuation: { findMany: continuationFindMany },
     };
     const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
 
