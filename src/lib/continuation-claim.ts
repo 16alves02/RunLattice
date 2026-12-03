@@ -96,7 +96,7 @@ export async function claimWorkflowContinuation(
     }
 
     if (run.workflowStatus !== "ACTIVE") {
-      await transaction.$executeRaw`
+      const cancelledRun = await transaction.$executeRaw`
         UPDATE "WorkflowRun"
         SET "status" = 'CANCELLED',
             "finishedAt" = ${now},
@@ -105,7 +105,7 @@ export async function claimWorkflowContinuation(
             "error" = 'Workflow became inactive before this continuation was claimed.'
         WHERE "id" = ${reference.runId} AND "status" = 'QUEUED'
       `;
-      await transaction.$executeRaw`
+      const failedContinuation = await transaction.$executeRaw`
         UPDATE "WorkflowRunContinuation"
         SET "status" = 'FAILED',
             "completedAt" = ${now},
@@ -113,11 +113,14 @@ export async function claimWorkflowContinuation(
             "lastError" = 'Workflow became inactive before this continuation was claimed.'
         WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
       `;
+      if (cancelledRun !== 1 || failedContinuation !== 1) {
+        throw new Error("The inactive workflow cancellation could not be persisted atomically.");
+      }
       return { claimed: false as const, reason: "not_ready" as const };
     }
 
     if (!run.currentNodeId) {
-      await transaction.$executeRaw`
+      const failedRun = await transaction.$executeRaw`
         UPDATE "WorkflowRun"
         SET "status" = 'FAILED',
             "finishedAt" = ${now},
@@ -126,7 +129,7 @@ export async function claimWorkflowContinuation(
             "error" = 'Queued workflow run has no persisted execution cursor.'
         WHERE "id" = ${reference.runId} AND "status" = 'QUEUED'
       `;
-      await transaction.$executeRaw`
+      const failedContinuation = await transaction.$executeRaw`
         UPDATE "WorkflowRunContinuation"
         SET "status" = 'FAILED',
             "completedAt" = ${now},
@@ -134,11 +137,14 @@ export async function claimWorkflowContinuation(
             "lastError" = 'Queued workflow run has no persisted execution cursor.'
         WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
       `;
+      if (failedRun !== 1 || failedContinuation !== 1) {
+        throw new Error("The cursor-less workflow failure could not be persisted atomically.");
+      }
       return { claimed: false as const, reason: "not_ready" as const };
     }
 
     if (continuation.nodeId !== run.currentNodeId) {
-      await transaction.$executeRaw`
+      const obsoleteContinuation = await transaction.$executeRaw`
         UPDATE "WorkflowRunContinuation"
         SET "status" = 'FAILED',
             "completedAt" = ${now},
@@ -146,6 +152,9 @@ export async function claimWorkflowContinuation(
             "lastError" = 'Continuation cursor no longer matches the workflow run.'
         WHERE "id" = ${input.continuationId} AND "status" = 'DISPATCHED'
       `;
+      if (obsoleteContinuation !== 1) {
+        throw new Error("The obsolete continuation could not be finalized.");
+      }
       const matching = await transaction.$queryRaw<Array<{ id: string }>>`
         SELECT "id"
         FROM "WorkflowRunContinuation"
@@ -155,7 +164,7 @@ export async function claimWorkflowContinuation(
         LIMIT 1
       `;
       if (matching.length === 0) {
-        await transaction.$executeRaw`
+        const strandedRun = await transaction.$executeRaw`
           UPDATE "WorkflowRun"
           SET "status" = 'FAILED',
               "finishedAt" = ${now},
@@ -164,6 +173,9 @@ export async function claimWorkflowContinuation(
               "error" = 'Queued workflow run has no continuation for its persisted cursor.'
           WHERE "id" = ${reference.runId} AND "status" = 'QUEUED'
         `;
+        if (strandedRun !== 1) {
+          throw new Error("The stranded queued workflow run could not be finalized.");
+        }
       }
       return { claimed: false as const, reason: "not_ready" as const };
     }
