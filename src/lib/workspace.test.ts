@@ -84,6 +84,53 @@ describe("workspace membership authorization", () => {
       select: { organizationId: true, role: true },
     });
   });
+  it("revokes workspace access on the next request after membership removal", async () => {
+    getSession.mockResolvedValue({
+      user: { id: "user-removed", twoFactorEnabled: true },
+      session: { activeOrganizationId: "org-removed" },
+    });
+    // The browser still presents a valid session cookie, but the membership row is gone.
+    findFirst.mockResolvedValue(null);
+
+    const result = await getRequestWorkspace(new Request("http://localhost/api/workflows"));
+
+    expect(result.response?.status).toBe(403);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { userId: "user-removed", organizationId: "org-removed" },
+      select: { organizationId: true, role: true },
+    });
+  });
+
+  it("uses the current database role after an administrator demotes a member", async () => {
+    getSession.mockResolvedValue({
+      user: { id: "user-demoted", twoFactorEnabled: true },
+      session: { activeOrganizationId: "org-1" },
+    });
+    findFirst.mockResolvedValue({ organizationId: "org-1", role: "member" });
+
+    const result = await getRequestWorkspace(new Request("http://localhost/api/workflows"));
+
+    expect(result.context?.role).toBe("member");
+    expect(canManageWorkspace(result.context?.role ?? "")).toBe(false);
+  });
+
+  it("does not fall back to another workspace when the selected membership was revoked", async () => {
+    getSession.mockResolvedValue({
+      user: { id: "user-multi", twoFactorEnabled: true },
+      session: { activeOrganizationId: "org-revoked" },
+    });
+    findFirst.mockResolvedValue(null);
+
+    const result = await getRequestWorkspace(new Request("http://localhost/api/workflows"));
+
+    expect(result.response?.status).toBe(403);
+    expect(findFirst).toHaveBeenCalledTimes(1);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { userId: "user-multi", organizationId: "org-revoked" },
+      select: { organizationId: true, role: true },
+    });
+  });
+
 });
 
 describe("workspace workflow permissions", () => {
