@@ -55,14 +55,28 @@ export async function executeWorkflowContinuation(
         select: {
           workflowId: true,
           workflow: {
-            select: { organizationId: true },
+            select: { organizationId: true, status: true },
           },
         },
       },
     },
   });
   if (!pending) return { status: "skipped", reason: "not_found" };
-  if (pending.status !== "DISPATCHED" || !pending.run.workflow.organizationId) {
+  if (pending.status !== "DISPATCHED") return { status: "skipped", reason: "not_ready" };
+
+  if (!pending.run.workflow.organizationId || pending.run.workflow.status !== "ACTIVE") {
+    const cancelledAt = new Date();
+    const reason = "Workflow is unavailable, inactive or no longer assigned to a workspace.";
+    await database.$transaction(async (transaction) => {
+      await transaction.workflowRun.updateMany({
+        where: { id: pending.runId, status: "QUEUED" },
+        data: { status: "CANCELLED", finishedAt: cancelledAt, error: reason },
+      });
+      await transaction.workflowRunContinuation.updateMany({
+        where: { id: pending.id, runId: pending.runId, status: "DISPATCHED" },
+        data: { status: "FAILED", completedAt: cancelledAt, claimToken: null, lastError: reason },
+      });
+    });
     return { status: "skipped", reason: "not_ready" };
   }
 
