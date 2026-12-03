@@ -152,7 +152,7 @@ export async function executeWorkflowContinuation(
           status: "CLAIMED",
           claimToken: input.leaseToken,
         },
-        data: { status: "FAILED", lastError: message, completedAt: finishedAt },
+        data: { status: "FAILED", lastError: message, completedAt: finishedAt, claimToken: null },
       });
       if (continuationUpdate.count !== 1) {
         throw new Error("The continuation claim changed before failure could be recorded.");
@@ -290,7 +290,7 @@ export async function executeWorkflowContinuation(
           status: "CLAIMED",
           claimToken: input.leaseToken,
         },
-        data: { status: "FAILED", lastError: message, completedAt: new Date() },
+        data: { status: "FAILED", lastError: message, completedAt: new Date(), claimToken: null },
       });
     });
     return { status: "failed", runId: run.id, outcomeUnknown: false };
