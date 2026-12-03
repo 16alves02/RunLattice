@@ -80,3 +80,56 @@ describe("persistRunStepCheckpoint", () => {
     expect(transaction.workflowRunContinuation.create).not.toHaveBeenCalled();
   });
 });
+
+  it("does not create a continuation when the completed node is terminal", async () => {
+    const continuationCreate = vi.fn();
+    const transaction = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "run-1" }]),
+      workflowRunStep: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      workflowRun: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      workflowRunContinuation: { create: continuationCreate },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+
+    await expect(persistRunStepCheckpoint(database as never, {
+      runId: "run-1",
+      leaseToken: "lease-1",
+      stepId: "step-terminal",
+      nextNodeId: null,
+      executionContext: { steps: { "step-terminal": { ok: true } } },
+      stepResult: { ok: true },
+      output: { executionMode: "LIVE", steps: [] },
+      enqueueContinuation: true,
+    })).resolves.toBe(true);
+
+    expect(transaction.workflowRun.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ currentNodeId: null }),
+    }));
+    expect(continuationCreate).not.toHaveBeenCalled();
+  });
+
+  it("does not advance the run when the step ledger row is no longer RUNNING", async () => {
+    const runUpdate = vi.fn();
+    const continuationCreate = vi.fn();
+    const transaction = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "run-1" }]),
+      workflowRunStep: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      workflowRun: { updateMany: runUpdate },
+      workflowRunContinuation: { create: continuationCreate },
+    };
+    const database = { $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)) };
+
+    await expect(persistRunStepCheckpoint(database as never, {
+      runId: "run-1",
+      leaseToken: "lease-1",
+      stepId: "step-already-finished",
+      nextNodeId: "node-2",
+      executionContext: { steps: {} },
+      stepResult: {},
+      output: { executionMode: "LIVE", steps: [] },
+      enqueueContinuation: true,
+    })).resolves.toBe(false);
+
+    expect(runUpdate).not.toHaveBeenCalled();
+    expect(continuationCreate).not.toHaveBeenCalled();
+  });
