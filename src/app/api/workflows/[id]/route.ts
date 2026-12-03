@@ -266,7 +266,7 @@ export async function DELETE(request: Request, context: RouteContext) {
       const result = await transaction.workflow.deleteMany({
         where: { id, organizationId, status: "PAUSED" },
       });
-      return { deleted: result.count === 1 as const, activeRuns: 0 };
+      return { deleted: result.count === 1, activeRuns: 0 };
     });
 
     if (deletion.activeRuns > 0) {
