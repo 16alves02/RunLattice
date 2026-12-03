@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
+vi.hoisted(() => {
+  process.env.RESEND_API_KEY = "re_test_workspace_invitations";
+  process.env.EMAIL_FROM = "RunLattice Tests <tests@example.test>";
+});
+
 vi.mock("../../src/lib/email", () => ({
   sendTransactionalEmail: vi.fn().mockResolvedValue(undefined),
 }));
