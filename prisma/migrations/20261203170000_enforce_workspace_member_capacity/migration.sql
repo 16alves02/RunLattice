@@ -13,7 +13,7 @@ DECLARE
   pending_invitations integer := 0;
   subscription_plan text;
   subscription_status text;
-  subscription_period_end timestamptz;
+  subscription_period_end timestamp without time zone;
 BEGIN
   IF TG_TABLE_NAME = 'Invitation' AND NEW."status" <> 'pending' THEN
     RETURN NEW;
@@ -32,7 +32,7 @@ BEGIN
 
   IF FOUND
     AND subscription_status IN ('active', 'trialing', 'past_due')
-    AND (subscription_period_end IS NULL OR subscription_period_end > now())
+    AND (subscription_period_end IS NULL OR subscription_period_end > (now() AT TIME ZONE 'UTC'))
   THEN
     member_limit := CASE subscription_plan
       WHEN 'pro' THEN 1
