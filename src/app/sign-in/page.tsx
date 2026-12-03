@@ -19,10 +19,12 @@ export default function SignInPage() {
     setError("");
     setLoading(true);
     try {
-      const result = await authClient.signIn.email({ email, password, callbackURL: "/" });
+      const requestedDestination = new URLSearchParams(window.location.search).get("callbackURL");
+      const destination = requestedDestination?.startsWith("/") && !requestedDestination.startsWith("//") ? requestedDestination : "/";
+      const result = await authClient.signIn.email({ email, password, callbackURL: destination });
       if (result.error) throw new Error(result.error.message || "Unable to sign in. Check your details.");
-      await ensureActiveWorkspace("Personal workspace");
-      router.push("/");
+      if (!destination.startsWith("/accept-invitation")) await ensureActiveWorkspace("Personal workspace");
+      router.push(destination);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to sign in. Check your details.");
       setLoading(false);
