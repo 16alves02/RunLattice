@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  isAmbiguousSideEffectStatus,
   isPublicIpAddress,
   isWithinAllowedHttpsBase,
   resolvePublicHttpsTarget,
@@ -129,4 +130,14 @@ describe("DNS rebinding protection", () => {
       .rejects.toThrow(/DNS resolution timed out/);
   });
 
+});
+
+describe("external write outcome classification", () => {
+  it.each([408, 500, 502, 503, 504])("treats HTTP %s as potentially completed", (status) => {
+    expect(isAmbiguousSideEffectStatus(status)).toBe(true);
+  });
+
+  it.each([200, 400, 401, 403, 404, 409, 429])("does not classify explicit HTTP %s responses as ambiguous", (status) => {
+    expect(isAmbiguousSideEffectStatus(status)).toBe(false);
+  });
 });
