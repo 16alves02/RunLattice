@@ -572,6 +572,13 @@ const worker = pgmqExecutionEnabled ? null : new Worker<WorkflowJob>("workflow-r
     return { skipped: true };
   }
 
+  // A run with a persisted cursor/context belongs to the PGMQ continuation
+  // engine. Never restart it from the trigger through the legacy BullMQ loop.
+  if (run.currentNodeId !== null || run.executionContext !== null) {
+    console.warn("[worker] Skipped a checkpointed run in legacy BullMQ mode; reconcile it through the PGMQ provider.");
+    return { skipped: true, reason: "Run is checkpointed for PGMQ execution." };
+  }
+
   const admissionWorkflow = await prisma.workflow.findUnique({
     where: { id: workflowId },
     select: { status: true, organizationId: true },
