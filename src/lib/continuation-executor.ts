@@ -147,6 +147,8 @@ export async function executeWorkflowContinuation(
   };
 
   let stepId: string | null = null;
+  let externalActionInvoked = false;
+  let externalActionSucceeded = false;
   try {
     if (run.status !== "RUNNING" || run.leaseToken !== input.leaseToken
       || run.currentNodeId !== claim.nodeId || !run.workflow.organizationId
@@ -195,7 +197,9 @@ export async function executeWorkflowContinuation(
         select: { id: true },
       });
       if (!currentLease) throw new Error("The execution lease was lost before the external action.");
+      externalActionInvoked = true;
       result = await dependencies.executeAction(node, claim.organizationId, executionContext);
+      externalActionSucceeded = true;
     }
 
     if (result && typeof result === "object" && !Array.isArray(result)) {
@@ -250,7 +254,7 @@ export async function executeWorkflowContinuation(
   } catch (error) {
     const message = error instanceof Error ? error.message : "The workflow step failed.";
     if (stepId) {
-      const outcomeUnknown = dependencies.isOutcomeUnknown(error);
+      const outcomeUnknown = dependencies.isOutcomeUnknown(error) || (externalActionInvoked && externalActionSucceeded);
       await failClaimedStep(stepId, message, outcomeUnknown);
       return { status: "failed", runId: run.id, outcomeUnknown };
     }
