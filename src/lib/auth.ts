@@ -79,6 +79,18 @@ export const auth = betterAuth({
   plugins: [twoFactor({ issuer: "RunLattice", backupCodeOptions: { storeBackupCodes: "encrypted" }, accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 1800 } }), organization({
     requireEmailVerificationOnInvitation: true,
     invitationExpiresIn: 60 * 60 * 24 * 7,
+    cancelPendingInvitationsOnReInvite: true,
+    async sendInvitationEmail({ id, email, inviter, organization: organizationRecord }) {
+      const publicBaseUrl = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? (production ? undefined : "http://localhost:3000");
+      if (!publicBaseUrl) throw new Error("BETTER_AUTH_URL must be configured before sending workspace invitations.");
+      const invitationUrl = new URL("/accept-invitation", publicBaseUrl);
+      invitationUrl.searchParams.set("id", id);
+      await sendTransactionalEmail({
+        to: email,
+        subject: `Invitation to join ${organizationRecord.name} on RunLattice`,
+        text: ` ${inviter.user.name} invited you to join the workspace "${organizationRecord.name}" on RunLattice.\\n\\nAccept the invitation: ${invitationUrl.toString()}\\n\\nThis invitation expires in 7 days. If you were not expecting this invitation, you can ignore this email.`,
+      });
+    },
     membershipLimit: async (_user, organizationRecord) => {
       const subscription = await prisma.billingSubscription.findUnique({
         where: { organizationId: organizationRecord.id },
