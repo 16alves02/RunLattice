@@ -90,7 +90,7 @@ export async function claimWorkflowContinuation(
     const continuation = continuations[0];
     if (!continuation || continuation.status !== "DISPATCHED"
       || continuation.nodeId !== run.currentNodeId) {
-      return { claimed: false, reason: "not_ready" };
+      return { claimed: false as const, reason: "not_ready" as const };
     }
 
     const runningRows = await transaction.$queryRaw<Array<{ count: number }>>`
@@ -114,7 +114,7 @@ export async function claimWorkflowContinuation(
         AND "status" = 'QUEUED'
         AND "currentNodeId" = ${continuation.nodeId}
     `;
-    if (runUpdated !== 1) return { claimed: false, reason: "not_ready" };
+    if (runUpdated !== 1) return { claimed: false as const, reason: "not_ready" as const };
 
     const continuationUpdated = await transaction.$executeRaw`
       UPDATE "WorkflowRunContinuation"
