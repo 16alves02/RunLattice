@@ -68,14 +68,23 @@ export async function executeWorkflowContinuation(
     const cancelledAt = new Date();
     const reason = "Workflow is unavailable, inactive or no longer assigned to a workspace.";
     await database.$transaction(async (transaction) => {
-      await transaction.workflowRun.updateMany({
+      const runUpdate = await transaction.workflowRun.updateMany({
         where: { id: pending.runId, status: "QUEUED" },
-        data: { status: "CANCELLED", finishedAt: cancelledAt, error: reason },
+        data: {
+          status: "CANCELLED",
+          finishedAt: cancelledAt,
+          heartbeatAt: null,
+          leaseToken: null,
+          error: reason,
+        },
       });
-      await transaction.workflowRunContinuation.updateMany({
+      const continuationUpdate = await transaction.workflowRunContinuation.updateMany({
         where: { id: pending.id, runId: pending.runId, status: "DISPATCHED" },
         data: { status: "FAILED", completedAt: cancelledAt, claimToken: null, lastError: reason },
       });
+      if (runUpdate.count !== 1 || continuationUpdate.count !== 1) {
+        throw new Error("The detached workflow cancellation could not be persisted atomically.");
+      }
     });
     return { status: "skipped", reason: "not_ready" };
   }
