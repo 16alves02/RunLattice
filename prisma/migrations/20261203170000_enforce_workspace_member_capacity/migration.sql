@@ -80,3 +80,17 @@ FOR EACH ROW
 EXECUTE FUNCTION public.enforce_workspace_member_capacity();
 
 REVOKE ALL ON FUNCTION public.enforce_workspace_member_capacity() FROM PUBLIC;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON FUNCTION public.enforce_workspace_member_capacity() FROM anon;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON FUNCTION public.enforce_workspace_member_capacity() FROM authenticated;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    REVOKE ALL ON FUNCTION public.enforce_workspace_member_capacity() FROM service_role;
+  END IF;
+END
+$$;
