@@ -170,6 +170,25 @@ describe("Stripe subscription synchronization", () => {
     expect(await prisma.billingCustomer.findUnique({ where: { organizationId } })).toBeNull();
   });
 
+  it("rejects a failed invoice whose customer differs from its subscription customer", async () => {
+    organizationId = randomUUID();
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Failed invoice customer mismatch", slug: `billing-failed-invoice-${organizationId}` },
+    });
+    failedInvoiceEventId = `evt_failed_invoice_mismatch_${randomUUID()}`;
+    const response = await deliverInvoice({
+      eventId: failedInvoiceEventId,
+      invoiceCustomerId: `cus_wrong_${randomUUID()}`,
+      subscriptionId: `sub_failed_invoice_${randomUUID()}`,
+      subscriptionCustomerId: `cus_right_${randomUUID()}`,
+      organizationId,
+      eventType: "invoice.payment_failed",
+    });
+    expect(response.status).toBe(500);
+    expect(await prisma.billingSubscription.findUnique({ where: { organizationId } })).toBeNull();
+    expect(await prisma.billingCustomer.findUnique({ where: { organizationId } })).toBeNull();
+  });
+
   it("maps signed monthly and annual Stripe subscription events to the selected Pro plan", async () => {
     organizationId = randomUUID();
     await prisma.organization.create({
