@@ -7,7 +7,6 @@ import { evaluateCondition } from "@/lib/condition";
 import { resolveNextExecutionNode, validateExecutableWorkflow } from "@/lib/execution";
 import { workflowDefinitionSchema } from "@/lib/validation";
 import type { WorkflowDefinition } from "@/lib/types";
-import { PLAN_LIMITS, resolveEntitledPlan } from "@/lib/billing-core";
 
 interface ExecuteWorkflowContinuationInput {
   continuationId: string;
@@ -91,15 +90,9 @@ export async function executeWorkflowContinuation(
   }
 
   const organizationId = pending.run.workflow.organizationId;
-  const subscription = await database.billingSubscription.findUnique({
-    where: { organizationId },
-    select: { plan: true, status: true, currentPeriodEnd: true },
-  });
-  const plan = resolveEntitledPlan(subscription);
   const claim = await claimWorkflowContinuation(database, {
     continuationId: input.continuationId,
     leaseToken: input.leaseToken,
-    concurrencyLimit: PLAN_LIMITS[plan].concurrentRuns,
     now,
   });
   if (!claim.claimed) {
