@@ -60,7 +60,7 @@ function createDatabase(overrides: Record<string, unknown> = {}) {
         runId: "run-1",
         nodeId: "trigger-1",
         status: "DISPATCHED",
-        run: { workflowId: "workflow-1", workflow: { organizationId: "org-1" } },
+        run: { workflowId: "workflow-1", workflow: { organizationId: "org-1", status: "ACTIVE" } },
       }),
     },
     billingSubscription: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -92,6 +92,35 @@ describe("executeWorkflowContinuation", () => {
     });
     mocks.checkpoint.mockResolvedValue(true);
     mocks.resolveNext.mockReturnValue(action);
+  });
+
+
+  it("cancels a queued continuation when its workflow is inactive", async () => {
+    const { database, transaction } = createDatabase();
+    database.workflowRunContinuation.findUnique.mockResolvedValue({
+      id: "continuation-1",
+      runId: "run-1",
+      nodeId: "trigger-1",
+      status: "DISPATCHED",
+      run: { workflowId: "workflow-1", workflow: { organizationId: "org-1", status: "PAUSED" } },
+    });
+    const executeAction = vi.fn();
+
+    const result = await executeWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+    }, { executeAction, isOutcomeUnknown: () => false });
+
+    expect(result).toEqual({ status: "skipped", reason: "not_ready" });
+    expect(mocks.claim).not.toHaveBeenCalled();
+    expect(transaction.workflowRun.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "run-1", status: "QUEUED" },
+      data: expect.objectContaining({ status: "CANCELLED" }),
+    }));
+    expect(transaction.workflowRunContinuation.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "continuation-1", runId: "run-1", status: "DISPATCHED" },
+      data: expect.objectContaining({ status: "FAILED" }),
+    }));
   });
 
   it("executes only the claimed node and atomically yields to the next node", async () => {
