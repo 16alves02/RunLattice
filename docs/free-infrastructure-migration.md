@@ -422,3 +422,15 @@ This is source-level implementation only. Tests have not been executed; no datab
 - The existing per-process poll guard remains in place; no poll starts after shutdown has begun.
 - This is a source-level lifecycle fix. The Worker has no dedicated process-shutdown integration test in this repository, and tests/typecheck/lint have not been run. A controlled SIGTERM test with a deliberately delayed node and PostgreSQL/PGMQ is still required.
 - No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
+
+
+
+### Eighteenth-pass hardening: PGMQ execution heartbeat (2026-12-03)
+
+- The legacy BullMQ execution path refreshes `WorkflowRun.heartbeatAt` every 20 seconds, but the one-node PGMQ executor previously only initialized the heartbeat at claim time.
+- A PGMQ node that remained active beyond the five-minute stale-run threshold could therefore be mistaken for an abandoned run while its external action was still in progress.
+- Added a transaction-scoped heartbeat helper. It updates `heartbeatAt` only when the run is still RUNNING under the same `leaseToken`, then verifies that the corresponding continuation remains CLAIMED under the matching `claimToken`. If the continuation claim no longer matches, the transaction throws and rolls back the heartbeat update.
+- The PGMQ executor now refreshes this heartbeat every 20 seconds while processing a claimed node, prevents overlapping heartbeat transactions, logs lease loss/refresh failures without exposing payloads, and clears the timer when node execution exits.
+- Added unit coverage for a valid matching lease/claim, a lost run lease, and a continuation claim mismatch.
+- This closes the missing PGMQ heartbeat path at source level. Tests, typecheck, lint, and a long-running PostgreSQL/PGMQ integration test have not been executed in this environment.
+- No production flags, Supabase schema, PGMQ extension/queue, Railway services, deployments, or main-branch files were changed.
