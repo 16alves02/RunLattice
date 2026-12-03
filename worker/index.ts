@@ -144,69 +144,72 @@ async function getGoogleAccessToken(connectionId: string, organizationId: string
   });
   if (!connection) throw new Error("The Google account connection is unavailable in this workspace.");
 
-  let credentials: unknown;
-  try {
-    credentials = JSON.parse(decryptSecret(connection.credentialsCiphertext, `${organizationId}:google`));
-  } catch {
-    throw new Error("The stored Google account credentials could not be decrypted.");
-  }
-  if (!credentials || typeof credentials !== "object"
-    || !("accessToken" in credentials) || typeof credentials.accessToken !== "string"
-    || !("refreshToken" in credentials) || typeof credentials.refreshToken !== "string"
-    || !("expiresAt" in credentials) || typeof credentials.expiresAt !== "string"
-    || !("scope" in credentials) || typeof credentials.scope !== "string"
-    || !credentials.refreshToken) {
-    throw new Error("The stored Google account credentials are invalid.");
-  }
-  if (!credentials.scope.split(" ").includes(requiredScope)) {
-    throw new Error("This Google account has not granted the permission required for this action. Reconnect it from Integrations.");
+  function readCredentials(ciphertext: string) {
+    let credentials: unknown;
+    try { credentials = JSON.parse(decryptSecret(ciphertext, `${organizationId}:google`)); }
+    catch { throw new Error("The stored Google account credentials could not be decrypted."); }
+    if (!credentials || typeof credentials !== "object"
+      || !("accessToken" in credentials) || typeof credentials.accessToken !== "string"
+      || !("refreshToken" in credentials) || typeof credentials.refreshToken !== "string"
+      || !("expiresAt" in credentials) || typeof credentials.expiresAt !== "string"
+      || !("scope" in credentials) || typeof credentials.scope !== "string" || !credentials.refreshToken) {
+      throw new Error("The stored Google account credentials are invalid.");
+    }
+    if (!credentials.scope.split(" ").includes(requiredScope)) {
+      throw new Error("This Google account has not granted the permission required for this action. Reconnect it from Integrations.");
+    }
+    const expiresAt = Date.parse(credentials.expiresAt);
+    if (!Number.isFinite(expiresAt)) throw new Error("The stored Google token expiry is invalid.");
+    return { credentials, expiresAt };
   }
 
-  const expiresAt = Date.parse(credentials.expiresAt);
-  if (!Number.isFinite(expiresAt)) throw new Error("The stored Google token expiry is invalid.");
-  if (expiresAt > Date.now() + 60_000) return credentials.accessToken;
+  const initial = readCredentials(connection.credentialsCiphertext);
+  if (initial.expiresAt > Date.now() + 60_000) return initial.credentials.accessToken;
 
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  if (!clientId || !clientSecret) throw new Error("Google OAuth client credentials are not configured on the worker.");
-
-  let response: Response;
-  try {
-    response = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: credentials.refreshToken,
-        grant_type: "refresh_token",
-      }),
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
+  return prisma.$transaction(async (transaction) => {
+    // Serialize refresh with reconnect and removal for this exact connection.
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${connectionId}, 0))`;
+    const current = await transaction.integrationConnection.findFirst({
+      where: { id: connectionId, organizationId, provider: "google" },
+      select: { id: true, credentialsCiphertext: true },
     });
-  } catch {
-    throw new Error("Google could not refresh the account access token.");
-  }
-  if (!response.ok) throw new Error("Google rejected the account refresh token. Reconnect this Google account.");
-  const refreshed: unknown = await response.json();
-  if (!refreshed || typeof refreshed !== "object" || !("access_token" in refreshed)
-    || typeof refreshed.access_token !== "string" || !refreshed.access_token
-    || !("expires_in" in refreshed) || typeof refreshed.expires_in !== "number"
-    || refreshed.expires_in < 60 || refreshed.expires_in > 86_400) {
-    throw new Error("Google returned an invalid refreshed access token.");
-  }
+    if (!current) throw new Error("The Google account connection was removed before its token could be refreshed.");
+    const latest = readCredentials(current.credentialsCiphertext);
+    if (latest.expiresAt > Date.now() + 60_000) return latest.credentials.accessToken;
 
-  const updatedCredentials = {
-    ...credentials,
-    accessToken: refreshed.access_token,
-    expiresAt: new Date(Date.now() + refreshed.expires_in * 1000).toISOString(),
-  };
-  const updatedCiphertext = encryptSecret(JSON.stringify(updatedCredentials), `${organizationId}:google`);
-  await prisma.integrationConnection.updateMany({
-    where: { id: connection.id, organizationId, provider: "google", credentialsCiphertext: connection.credentialsCiphertext },
-    data: { credentialsCiphertext: updatedCiphertext },
-  });
-  return refreshed.access_token;
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    if (!clientId || !clientSecret) throw new Error("Google OAuth client credentials are not configured on the worker.");
+    let response: Response;
+    try {
+      response = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: latest.credentials.refreshToken, grant_type: "refresh_token" }),
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch { throw new Error("Google could not refresh the account access token."); }
+    if (!response.ok) throw new Error("Google rejected the account refresh token. Reconnect this Google account.");
+    const refreshed: unknown = await response.json();
+    if (!refreshed || typeof refreshed !== "object" || !("access_token" in refreshed)
+      || typeof refreshed.access_token !== "string" || !refreshed.access_token
+      || !("expires_in" in refreshed) || typeof refreshed.expires_in !== "number"
+      || refreshed.expires_in < 60 || refreshed.expires_in > 86_400) {
+      throw new Error("Google returned an invalid refreshed access token.");
+    }
+    const updatedCredentials = {
+      ...latest.credentials,
+      accessToken: refreshed.access_token,
+      expiresAt: new Date(Date.now() + refreshed.expires_in * 1000).toISOString(),
+    };
+    const updated = await transaction.integrationConnection.updateMany({
+      where: { id: current.id, organizationId, provider: "google", credentialsCiphertext: current.credentialsCiphertext },
+      data: { credentialsCiphertext: encryptSecret(JSON.stringify(updatedCredentials), `${organizationId}:google`) },
+    });
+    if (updated.count !== 1) throw new Error("The Google account connection changed during token refresh. Retry the workflow.");
+    return refreshed.access_token;
+  }, { maxWait: 10_000, timeout: 20_000 });
 }
 
 async function getSlackAccessToken(connectionId: string, organizationId: string) {
