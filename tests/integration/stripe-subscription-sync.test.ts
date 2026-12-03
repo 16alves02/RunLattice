@@ -15,6 +15,7 @@ function subscriptionEvent(input: {
   priceId: string;
   interval: "month" | "year";
   createdAt?: number;
+  status?: "active" | "trialing";
 }) {
   const now = Math.floor(Date.now() / 1000);
   return JSON.stringify({
@@ -27,7 +28,7 @@ function subscriptionEvent(input: {
         id: input.subscriptionId,
         object: "subscription",
         customer: input.customerId,
-        status: "active",
+        status: input.status ?? "active",
         metadata: { organizationId: input.organizationId, plan: "pro" },
         cancel_at_period_end: false,
         trial_end: null,
@@ -122,6 +123,27 @@ describe("Stripe subscription synchronization", () => {
     expect(subscription?.stripePriceId).toBe("price_test_pro_year");
   });
 
+
+  it("records the first workspace trial so later checkouts cannot offer another", async () => {
+    organizationId = randomUUID();
+    await prisma.organization.create({
+      data: { id: organizationId, name: "Trial usage test", slug: `billing-trial-${organizationId}` },
+    });
+
+    const response = await deliver(subscriptionEvent({
+      eventId: `evt_trial_${randomUUID()}`,
+      subscriptionId: `sub_trial_${randomUUID()}`,
+      customerId: `cus_trial_${randomUUID()}`,
+      organizationId,
+      priceId: "price_test_pro_month",
+      interval: "month",
+      status: "trialing",
+    }));
+    expect(response.status).toBe(200);
+
+    const customer = await prisma.billingCustomer.findUnique({ where: { organizationId } });
+    expect(customer?.trialUsedAt).toBeInstanceOf(Date);
+  });
 
   it("does not let an older subscription event overwrite a newer snapshot", async () => {
     organizationId = randomUUID();
