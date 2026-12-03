@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { PLAN_LIMITS, resolveEntitledPlan } from "@/lib/billing-core";
-import { canManageWorkspace } from "@/lib/workspace";
+import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 
 export const runtime = "nodejs";
 
@@ -42,6 +42,11 @@ export async function GET(request: Request) {
     });
     if (consumed.count !== 1) return redirectToIntegrations("error", "reused_state");
     if (providerError || !code || code.length > 4_096) return redirectToIntegrations("error", "authorization_denied");
+
+    const sessionAccess = await getRequestWorkspace(request);
+    if (sessionAccess.response || sessionAccess.context.userId !== oauthState.userId) {
+      return redirectToIntegrations("error", "session_expired");
+    }
 
     const currentMembership = await prisma.member.findFirst({
       where: { userId: oauthState.userId, organizationId: oauthState.organizationId },
@@ -111,6 +116,7 @@ export async function GET(request: Request) {
         where: { organizationId: oauthState.organizationId, provider: "google", name: email },
         select: { id: true, credentialsCiphertext: true },
       });
+      if (existing) await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${existing.id}, 0))`;
 
       let refreshToken = typeof tokenData.refresh_token === "string" && tokenData.refresh_token
         ? tokenData.refresh_token
