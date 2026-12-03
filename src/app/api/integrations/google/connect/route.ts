@@ -40,31 +40,24 @@ export async function GET(request: Request) {
 
   try {
     const now = new Date();
-    await prisma.googleOAuthState.deleteMany({ where: { expiresAt: { lt: now } } });
-    const pendingStates = await prisma.googleOAuthState.count({
-      where: {
-        userId: access.context.userId,
-        organizationId: access.context.organizationId,
-        consumedAt: null,
-        expiresAt: { gt: now },
-      },
-    });
-    if (pendingStates >= 5) {
-      return NextResponse.json({ error: "Too many Google authorization attempts are already pending. Finish or wait for an existing attempt to expire." }, { status: 429 });
-    }
-
     const { state, stateHash, verifier, challenge } = createGoogleOAuthProof();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-    await prisma.googleOAuthState.create({
-      data: {
-        stateHash,
-        userId: access.context.userId,
-        organizationId: access.context.organizationId,
-        codeVerifierCiphertext: encryptSecret(verifier, `${access.context.organizationId}:google-oauth:${stateHash}`),
-        expiresAt,
-      },
+    const created = await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+      await transaction.googleOAuthState.deleteMany({ where: { expiresAt: { lt: now } } });
+      const pendingStates = await transaction.googleOAuthState.count({
+        where: { userId: access.context.userId, organizationId: access.context.organizationId, consumedAt: null, expiresAt: { gt: now } },
+      });
+      if (pendingStates >= 5) return false;
+      await transaction.googleOAuthState.create({
+        data: {
+          stateHash, userId: access.context.userId, organizationId: access.context.organizationId,
+          codeVerifierCiphertext: encryptSecret(verifier, `${access.context.organizationId}:google-oauth:${stateHash}`), expiresAt,
+        },
+      });
+      return true;
     });
+    if (!created) return NextResponse.json({ error: "Too many Google authorization attempts are already pending. Finish or wait for an existing attempt to expire." }, { status: 429 });
 
     const authorization = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     authorization.search = new URLSearchParams({
