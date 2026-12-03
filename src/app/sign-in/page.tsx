@@ -20,8 +20,16 @@ export default function SignInPage() {
     setLoading(true);
     try {
       const destination = getSafeInternalPath(new URLSearchParams(window.location.search).get("callbackURL"), "/");
-      const result = await authClient.signIn.email({ email, password, callbackURL: destination });
+      let needsTwoFactor = false;
+      const result = await authClient.signIn.email(
+        { email, password, callbackURL: destination },
+        { onSuccess(context) { needsTwoFactor = context.data.twoFactorRedirect === true; } },
+      );
       if (result.error) throw new Error(result.error.message || "Unable to sign in. Check your details.");
+      if (needsTwoFactor) {
+        router.push(`/two-factor?callbackURL=${encodeURIComponent(destination)}`);
+        return;
+      }
       if (!destination.startsWith("/accept-invitation")) await ensureActiveWorkspace("Personal workspace");
       router.push(destination);
     } catch (cause) {
