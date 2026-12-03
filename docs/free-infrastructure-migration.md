@@ -260,3 +260,21 @@ Added opt-in state transitions to `persistRunStepCheckpoint`:
 The existing BullMQ worker deliberately does **not** enable either option. It continues its current inline execution path and retains responsibility for its existing final status update. No live behavior changes until the separate one-node consumer is implemented and validated.
 
 The next implementation unit remains the continuation lifecycle: durable claim token/expiry, dispatch/ack state, duplicate-message fencing, and a transaction that reacquires workspace concurrency before changing a queued run back to `RUNNING`. The current continuation table does not yet contain those lifecycle fields, and PGMQ is not connected.
+
+
+### Fifth-pass implementation: continuation lifecycle and transactional claims (2026-12-03)
+
+- Added explicit continuation states: `PENDING`, `DISPATCHED`, `CLAIMED`, `COMPLETED`, and `FAILED`.
+- Added nullable claim token, claim timestamp, and completion timestamp. The token is unique so one lease cannot be assigned to multiple continuation rows.
+- Added `claimWorkflowContinuation`. It obtains the workspace advisory lock before row locks (matching the current worker's admission lock order), verifies the run is queued and the workflow is active, checks that the continuation node matches the persisted cursor, enforces workspace concurrency, and atomically transitions the run to `RUNNING` and the continuation to `CLAIMED`.
+- Duplicate, stale, mismatched, or already-claimed messages are rejected without acquiring a run lease. A full workspace returns a capacity result without consuming the continuation.
+- Extended `persistRunStepCheckpoint` so a caller can complete its claimed continuation in the same transaction as the step checkpoint. A missing or mismatched claim causes the whole checkpoint transaction to roll back.
+- Added focused unit tests for successful claims, duplicate-message rejection, concurrency admission, invalid limits, and atomic continuation completion.
+
+#### Remaining lifecycle work and safety limits
+
+- No dispatcher currently changes `PENDING` to `DISPATCHED`; no consumer invokes the claim helper yet.
+- The active BullMQ worker still processes complete workflows inline. It does not send a continuation ID, restore `currentNodeId` / `executionContext`, or complete continuation rows.
+- BullMQ publication and PostgreSQL state changes are not atomic. The eventual PGMQ adapter must enqueue and transition dispatch state in one PostgreSQL transaction. A BullMQ adapter, if used temporarily, must use stable continuation IDs and rely on the database claim as the final duplicate fence.
+- A claimed continuation is not automatically reclaimed after a crash. The existing stale-run recovery still fails the run and preserves `OUTCOME_UNKNOWN` for interrupted external actions. Automatic resumption is intentionally deferred until worker heartbeat, claim renewal, safe internal-step retry, and external-action idempotency rules are implemented together.
+- The new migration and unit tests have not been executed against PostgreSQL or the project toolchain. Do not apply the migration to production, deploy, merge, or remove Railway/Redis resources based on this work.
