@@ -635,3 +635,14 @@ Remaining limitations and validation:
 - The new integration tests have not been executed. No Prisma generation, typecheck, lint, build, or PostgreSQL test run was performed. No Stripe account/API, production database, Supabase migration, PGMQ queue, Railway service, deployment, GitHub Actions, or main branch was touched.
 
 - Follow-up hardening: the one-time trial marker is now written only after the subscription identity and event-order checks pass. The regression test submits a conflicting trialing subscription and asserts that it neither replaces the existing subscription nor consumes the workspace's trial eligibility.
+
+
+### Thirty-fourth-pass review: Stripe invoices, refunds, disputes and fraud alerts (2026-12-03)
+
+- Reviewed the financial webhook handlers for invoice.paid, invoice.payment_failed, charge.refunded, charge.dispute.created, and radar.early_fraud_warning.created.
+- Found that invoice handlers trusted the customer ID on the invoice while synchronizing the referenced subscription independently. A signed but internally inconsistent invoice payload could therefore be attributed to a different customer/workspace than the subscription being reconciled.
+- Both invoice.paid and invoice.payment_failed now retrieve the current Stripe subscription and require its customer ID to match the invoice customer ID before synchronizing subscription state. Missing invoice customer IDs also fail closed when a subscription reference exists.
+- Added PostgreSQL integration cases for both paid and failed invoices with a mismatched customer. They assert HTTP 500 and no local customer/subscription association is created. Failed webhook event rows are explicitly cleaned up by the fixture.
+- Refund, dispute and early-fraud handlers currently record operational review state on StripeEvent (actionRequired/objectId/organizationId); they do not automatically change plan entitlements or implement a chargeback/refund ledger. This is intentionally conservative: financial risk signals must not independently mutate subscription entitlement without an authoritative subscription snapshot or an explicit billing policy.
+- Charge disputes and early-fraud warnings resolve the charge through Stripe before deriving the customer association. Refund events use the signed charge object's customer and amount_refunded. A dedicated reconciliation dashboard and end-to-end operational workflow for these alerts remain unimplemented.
+- No changes were made to subscription entitlement policy in this pass. No tests, Prisma generation, typecheck, lint, build, or live Stripe calls were executed. No production database, Supabase migration, Railway service, deployment, GitHub Actions, or main branch was touched.
