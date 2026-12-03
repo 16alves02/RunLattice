@@ -365,3 +365,10 @@ These are source changes only. They have not been typechecked or tested against 
 - Added affected-row checks to these terminal transitions. Any mismatch now throws inside the claim transaction, rolling back partial cleanup; the consumer therefore does not acknowledge the message as a completed result.
 - Added a regression test for an inactive-workflow cleanup where the run update affects zero rows.
 - Remaining lifecycle validation requires real PostgreSQL concurrency tests and PGMQ integration tests. Unit tests, Prisma migration replay, typecheck and lint have not been executed in this environment.
+
+
+## Twelfth-pass hardening: detached workflow continuations (2026-12-03)
+
+The continuation claim lookup now distinguishes a missing continuation from an existing continuation whose workflow has no workspace association. The latter is finalized atomically: the queued run becomes CANCELLED and the dispatched continuation becomes FAILED, with affected-row checks. A run-scoped advisory lock is used for this detached state because no workspace lock key is available. The executor's early detached/inactive path now applies the same affected-row checks and clears run lease/heartbeat fields. Added a regression test for an active workflow with a null organization association.
+
+This is source-level implementation only. Tests have not been executed; no database migration, PGMQ activation, Railway change, deployment, or main-branch change was performed.
