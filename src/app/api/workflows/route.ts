@@ -59,6 +59,16 @@ export async function POST(request: Request) {
         definition: parsed.data.definition,
         triggerType: inferTriggerType(parsed.data.definition),
       },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        status: true,
+        triggerType: true,
+        definition: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
     return NextResponse.json({ data: workflow }, { status: 201 });
   } catch (error) {
