@@ -123,6 +123,54 @@ describe("executeWorkflowContinuation", () => {
     }));
   });
 
+
+  it("cancels a queued continuation when its workflow has lost its workspace", async () => {
+    const { database, transaction } = createDatabase();
+    database.workflowRunContinuation.findUnique.mockResolvedValue({
+      id: "continuation-1",
+      runId: "run-1",
+      nodeId: "trigger-1",
+      status: "DISPATCHED",
+      run: { workflowId: "workflow-1", workflow: { organizationId: null, status: "ACTIVE" } },
+    });
+    const executeAction = vi.fn();
+
+    const result = await executeWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+    }, { executeAction, isOutcomeUnknown: () => false });
+
+    expect(result).toEqual({ status: "skipped", reason: "not_ready" });
+    expect(mocks.claim).not.toHaveBeenCalled();
+    expect(transaction.workflowRun.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "CANCELLED", heartbeatAt: null, leaseToken: null }),
+    }));
+    expect(transaction.workflowRunContinuation.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "FAILED", completedAt: expect.any(Date), claimToken: null }),
+    }));
+  });
+
+  it("does not report a detached workflow as finalized when its run update misses", async () => {
+    const { database, transaction } = createDatabase();
+    database.workflowRunContinuation.findUnique.mockResolvedValue({
+      id: "continuation-1",
+      runId: "run-1",
+      nodeId: "trigger-1",
+      status: "DISPATCHED",
+      run: { workflowId: "workflow-1", workflow: { organizationId: null, status: "ACTIVE" } },
+    });
+    transaction.workflowRun.updateMany.mockResolvedValue({ count: 0 });
+    const executeAction = vi.fn();
+
+    await expect(executeWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+    }, { executeAction, isOutcomeUnknown: () => false })).rejects.toThrow(
+      "detached workflow cancellation could not be persisted atomically",
+    );
+    expect(transaction.workflowRunContinuation.updateMany).toHaveBeenCalledOnce();
+  });
+
   it("executes only the claimed node and atomically yields to the next node", async () => {
     const { database } = createDatabase();
     const executeAction = vi.fn().mockResolvedValue({ httpStatus: 204 });
