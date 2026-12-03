@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
 import { randomUUID } from "node:crypto";
 import { POST } from "../../src/app/api/billing/webhook/route";
@@ -84,7 +84,7 @@ describe("Stripe subscription synchronization", () => {
       if (!currentSubscriptionSnapshot || currentSubscriptionSnapshot.id !== id) {
         throw new Error("No matching mocked current Stripe subscription snapshot.");
       }
-      return currentSubscriptionSnapshot;
+      return currentSubscriptionSnapshot as never;
     });
   });
 
