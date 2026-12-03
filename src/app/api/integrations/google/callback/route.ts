@@ -126,11 +126,18 @@ export async function GET(request: Request) {
         || !("email_verified" in verifiedProfile) || verifiedProfile.email_verified !== true) {
         throw new Error("Google account identity changed before the connection could be saved.");
       }
-      const existing = await transaction.integrationConnection.findFirst({
+      let existing = await transaction.integrationConnection.findFirst({
         where: { organizationId: oauthState.organizationId, provider: "google", name: email },
         select: { id: true, credentialsCiphertext: true },
       });
-      if (existing) await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${existing.id}, 0))`;
+      if (existing) {
+        await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${existing.id}, 0))`;
+        existing = await transaction.integrationConnection.findFirst({
+          where: { id: existing.id, organizationId: oauthState.organizationId, provider: "google" },
+          select: { id: true, credentialsCiphertext: true },
+        });
+        if (!existing) throw new Error("The Google connection changed during authorization.");
+      }
 
       let refreshToken = typeof tokenData.refresh_token === "string" && tokenData.refresh_token
         ? tokenData.refresh_token
