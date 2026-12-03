@@ -22,3 +22,16 @@ export async function ensureActiveWorkspace(defaultName: string) {
   const active = await authClient.organization.setActive({ organizationId });
   if (active.error) throw new Error(active.error.message || "Could not select your workspace.");
 }
+
+
+export function getSafeInternalPath(value: string | null, fallback: string) {
+  if (!value) return fallback;
+  try {
+    const base = "https://runlattice.invalid";
+    const destination = new URL(value, base);
+    if (destination.origin !== base) return fallback;
+    return `${destination.pathname}${destination.search}${destination.hash}`;
+  } catch {
+    return fallback;
+  }
+}
