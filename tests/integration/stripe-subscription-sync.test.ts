@@ -180,6 +180,8 @@ describe("Stripe subscription synchronization", () => {
     expect(await prisma.billingSubscription.findUnique({ where: { organizationId } })).toBeNull();
     const storedEvent = await prisma.stripeEvent.findUnique({ where: { id: unconfiguredPriceEventId } });
     expect(storedEvent?.processedAt).toBeNull();
+    expect(storedEvent?.processingToken).toBeNull();
+    expect(storedEvent?.processingUntil).toBeNull();
   });
 
 });
