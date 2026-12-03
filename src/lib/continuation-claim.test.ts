@@ -16,6 +16,63 @@ function createDatabase(queryResults: unknown[], executeResults: number[] = [1, 
 const now = new Date("2026-12-03T10:00:00.000Z");
 
 describe("claimWorkflowContinuation", () => {
+  it("refuses a stale workspace reference if the workflow moved before row locking", async () => {
+    const { database, queryRaw, executeRaw } = createDatabase([
+      [{ runId: "run-moved", organizationId: "org-old" }],
+      [],
+      [{
+        id: "run-moved",
+        workflowId: "workflow-moved",
+        currentNodeId: "node-1",
+        runStatus: "QUEUED",
+        organizationId: "org-new",
+        workflowStatus: "ACTIVE",
+      }],
+    ]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-moved",
+      leaseToken: "lease-moved",
+      concurrencyLimit: 3,
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "not_ready" });
+
+    expect(queryRaw.mock.calls[1][1]).toBe("org-old");
+    expect(queryRaw.mock.calls[2][0].join("")).toContain("FOR UPDATE OF r, w");
+    expect(queryRaw).toHaveBeenCalledTimes(3);
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it("rolls back the run lease if the continuation claim update misses its row", async () => {
+    const { database, queryRaw, executeRaw } = createDatabase([
+      [{ runId: "run-1", organizationId: "org-1" }],
+      [],
+      [{
+        id: "run-1",
+        workflowId: "workflow-1",
+        currentNodeId: "node-2",
+        runStatus: "QUEUED",
+        organizationId: "org-1",
+        workflowStatus: "ACTIVE",
+      }],
+      [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
+      [{ count: 0 }],
+    ], [1, 0]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-1",
+      leaseToken: "lease-1",
+      concurrencyLimit: 3,
+      now,
+    })).rejects.toThrow("Continuation state changed while acquiring the run lease.");
+
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+    expect(executeRaw.mock.calls[0][0]).toContain("SET \"status\" = 'RUNNING'");
+    expect(executeRaw.mock.calls[1][0]).toContain("SET \"status\" = 'CLAIMED'");
+    // PostgreSQL rolls back the run lease update when the transaction callback throws.
+    expect(database.$transaction).toHaveBeenCalledOnce();
+  });
+
   it("claims a dispatched continuation and queued run atomically", async () => {
     const { database, queryRaw, executeRaw } = createDatabase([
       [{ runId: "run-1", organizationId: "org-1" }],
