@@ -116,7 +116,10 @@ export async function executeWorkflowContinuation(
     throw new Error("The claimed workflow run could not be loaded consistently.");
   }
 
+  let heartbeatInFlight = false;
   const heartbeatTimer = setInterval(() => {
+    if (heartbeatInFlight) return;
+    heartbeatInFlight = true;
     void refreshWorkflowContinuationHeartbeat(database, {
       runId: run.id,
       continuationId: input.continuationId,
@@ -132,6 +135,8 @@ export async function executeWorkflowContinuation(
         continuationId: input.continuationId,
         error: error instanceof Error ? error.message : "Unknown error",
       });
+    }).finally(() => {
+      heartbeatInFlight = false;
     });
   }, 20_000);
   heartbeatTimer.unref();
