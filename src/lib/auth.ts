@@ -1,5 +1,6 @@
 import "server-only";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "@/lib/prisma";
 import { organization, twoFactor } from "better-auth/plugins";
@@ -89,7 +90,17 @@ export const auth = betterAuth({
     requireEmailVerificationOnInvitation: true,
     invitationExpiresIn: 60 * 60 * 24 * 7,
     cancelPendingInvitationsOnReInvite: true,
+    organizationHooks: {
+      beforeCreateInvitation: async () => {
+        if (!emailConfigured) {
+          throw new APIError("SERVICE_UNAVAILABLE", {
+            message: "Workspace invitations are unavailable until transactional email is configured.",
+          });
+        }
+      },
+    },
     async sendInvitationEmail({ id, email, inviter, organization: organizationRecord }) {
+      if (!emailConfigured) throw new Error("Transactional email is not configured.");
       const publicBaseUrl = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? (production ? undefined : "http://localhost:3000");
       if (!publicBaseUrl) throw new Error("BETTER_AUTH_URL must be configured before sending workspace invitations.");
       const invitationUrl = new URL("/accept-invitation", publicBaseUrl);
