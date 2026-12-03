@@ -47,6 +47,10 @@ async function handleEvent(event: Stripe.Event): Promise<{
       // validates subscription metadata under the workspace transaction lock.
       // Do not create or clear local billing state before that validation passes.
       const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
+      const subscriptionCustomerId = customerId(subscription.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
+      if (subscriptionCustomerId !== stripeCustomerId) {
+        throw new Error("Checkout customer does not match the referenced Stripe subscription customer.");
+      }
       await syncStripeSubscription(subscription, organizationId, new Date(event.created * 1000));
       await prisma.billingCustomer.updateMany({
         where: {
