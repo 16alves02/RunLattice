@@ -21,7 +21,7 @@ function parseInventory(value: Prisma.JsonValue): InventoryEntry[] {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new PermanentDeletionError("Workspace deletion inventory contains an invalid entry.");
     }
-    const record = item as Record<string, Prisma.JsonValue>;
+    const record = item as unknown as Record<string, Prisma.JsonValue>;
     if (typeof record.connectionId !== "string" || typeof record.provider !== "string"
       || typeof record.name !== "string" || typeof record.credentialsCiphertext !== "string"
       || typeof record.encryptionContext !== "string"
