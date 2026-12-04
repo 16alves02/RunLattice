@@ -11,6 +11,13 @@ const secret = process.env.BETTER_AUTH_SECRET;
 const production = process.env.NODE_ENV === "production";
 const emailConfigured = Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 
+async function assertWorkspaceActive(organizationId: string) {
+  const workspace = await prisma.organization.findUnique({ where: { id: organizationId }, select: { status: true } });
+  if (!workspace || workspace.status !== "ACTIVE") {
+    throw new APIError("FORBIDDEN", { message: "This workspace is being deleted and cannot accept membership changes." });
+  }
+}
+
 async function getWorkspaceMemberLimit(organizationId: string) {
   const subscription = await prisma.billingSubscription.findUnique({
     where: { organizationId },
@@ -87,16 +94,27 @@ export const auth = betterAuth({
     },
   },
   plugins: [twoFactor({ issuer: "RunLattice", backupCodeOptions: { storeBackupCodes: "encrypted" }, accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 1800 } }), organization({
+    disableOrganizationDeletion: true,
     requireEmailVerificationOnInvitation: true,
     invitationExpiresIn: 60 * 60 * 24 * 7,
     cancelPendingInvitationsOnReInvite: true,
     organizationHooks: {
-      beforeCreateInvitation: async () => {
+      beforeCreateInvitation: async ({ organization: organizationRecord }) => {
+        await assertWorkspaceActive(organizationRecord.id);
         if (!emailConfigured) {
           throw new APIError("SERVICE_UNAVAILABLE", {
             message: "Workspace invitations are unavailable until transactional email is configured.",
           });
         }
+      },
+      beforeAcceptInvitation: async ({ organization: organizationRecord }) => {
+        await assertWorkspaceActive(organizationRecord.id);
+      },
+      beforeAddMember: async ({ organization: organizationRecord }) => {
+        await assertWorkspaceActive(organizationRecord.id);
+      },
+      beforeUpdateMemberRole: async ({ organization: organizationRecord }) => {
+        await assertWorkspaceActive(organizationRecord.id);
       },
     },
     async sendInvitationEmail({ id, email, inviter, organization: organizationRecord }) {
