@@ -28,6 +28,11 @@ export async function POST(request: Request) {
   try {
     const result = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
+      const currentMembership = await transaction.member.findFirst({
+        where: { organizationId, userId: session.user.id },
+        select: { role: true },
+      });
+      if (!currentMembership || !currentMembership.role.split(",").some((role) => role.trim() === "owner")) return false;
       const updated = await transaction.workspaceDeletion.updateMany({
         where: { organizationId, status: "BLOCKED" },
         data: {
