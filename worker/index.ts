@@ -1070,10 +1070,30 @@ void recoverStaleRuns().catch((error: unknown) => {
   console.error("[worker] Initial stale-run recovery failed:", error instanceof Error ? error.message : "Unknown error");
 });
 
+let workspaceDeletionRunning = false;
+async function processWorkspaceDeletions() {
+  if (workspaceDeletionRunning || workerShuttingDown) return;
+  workspaceDeletionRunning = true;
+  try {
+    const result = await processWorkspaceDeletionBatch(prisma);
+    if (result.completed) console.info("[worker] A workspace deletion completed after provider and billing reconciliation.");
+    else if (result.blocked) console.warn("[worker] A workspace deletion is blocked pending manual credential revocation or review.");
+    else if (result.deferred) console.info("[worker] Workspace deletion deferred until active runs or transient external operations finish.");
+  } catch (error) {
+    console.error("[worker] Workspace deletion processor failed:", error instanceof Error ? error.message : "Unknown error");
+  } finally {
+    workspaceDeletionRunning = false;
+  }
+}
+const workspaceDeletionTimer = setInterval(() => void processWorkspaceDeletions(), 15_000);
+workspaceDeletionTimer.unref();
+void processWorkspaceDeletions();
+
 async function shutdown(signal: string) {
   console.info(`[worker] ${signal} received; closing gracefully`);
   workerShuttingDown = true;
   clearInterval(recoveryTimer);
+  clearInterval(workspaceDeletionTimer);
   clearInterval(workerHeartbeatTimer);
   clearInterval(outboxTimer);
   clearInterval(pgmqTimer);
