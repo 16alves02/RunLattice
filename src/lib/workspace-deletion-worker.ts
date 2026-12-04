@@ -166,16 +166,39 @@ async function cancelStripeResources(input: {
 }) {
   if (!input.stripeCustomerId && !input.stripeSubscriptionId && !input.stripeCheckoutSessionId) return;
   const stripe = getStripe();
+  const subscriptionIds = new Set<string>();
+  if (input.stripeSubscriptionId) subscriptionIds.add(input.stripeSubscriptionId);
   if (input.stripeCheckoutSessionId) {
     const session = await stripe.checkout.sessions.retrieve(input.stripeCheckoutSessionId);
-    if (session.status === "open") await stripe.checkout.sessions.expire(input.stripeCheckoutSessionId);
-  }
-  if (input.stripeSubscriptionId) {
-    const subscription = await stripe.subscriptions.retrieve(input.stripeSubscriptionId);
-    if (subscription.status !== "canceled" && subscription.status !== "incomplete_expired") {
-      await stripe.subscriptions.cancel(input.stripeSubscriptionId);
+    if (session.status === "open") {
+      await stripe.checkout.sessions.expire(input.stripeCheckoutSessionId);
+    } else if (session.status === "complete" && typeof session.subscription === "string") {
+      subscriptionIds.add(session.subscription);
+    } else if (session.status === "complete" && session.subscription && typeof session.subscription === "object") {
+      subscriptionIds.add(session.subscription.id);
     }
-    const verified = await stripe.subscriptions.retrieve(input.stripeSubscriptionId);
+  }
+  // The customer may have completed checkout after the deletion request took its snapshot.
+  if (input.stripeCustomerId) {
+    let startingAfter: string | undefined;
+    while (true) {
+      const page = await stripe.subscriptions.list({
+        customer: input.stripeCustomerId,
+        status: "all",
+        limit: 100,
+        ...(startingAfter ? { starting_after: startingAfter } : {}),
+      });
+      for (const subscription of page.data) subscriptionIds.add(subscription.id);
+      if (!page.has_more || page.data.length === 0) break;
+      startingAfter = page.data[page.data.length - 1].id;
+    }
+  }
+  for (const subscriptionId of subscriptionIds) {
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+    if (subscription.status !== "canceled" && subscription.status !== "incomplete_expired") {
+      await stripe.subscriptions.cancel(subscriptionId);
+    }
+    const verified = await stripe.subscriptions.retrieve(subscriptionId);
     if (verified.status !== "canceled" && verified.status !== "incomplete_expired") {
       throw new Error("Stripe subscription cancellation could not be verified.");
     }
@@ -205,6 +228,10 @@ async function processInventoryEntry(
           where: { id: entry.connectionId, organizationId },
           select: { id: true, provider: true, name: true, credentialsCiphertext: true },
         });
+
+    if (current && current.provider !== entry.provider) {
+      throw new PermanentDeletionError("An integration connection changed provider during workspace deletion.");
+    }
 
     if (entry.provider === "google" && current) {
       const identityLockKey = `google-account:${entry.name}`;
