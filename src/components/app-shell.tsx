@@ -13,6 +13,7 @@ const navItems = [
   { href: "/settings/ai", label: "AI provider keys", icon: Settings },
   { href: "/security", label: "Security", icon: ShieldCheck },
   { href: "/settings/members", label: "Members", icon: Users },
+  { href: "/settings/workspace", label: "Workspace settings", icon: Settings },
   { href: "/runs", label: "Execution history", icon: Activity },
   { href: "/billing", label: "Billing", icon: CreditCard },
 ];
