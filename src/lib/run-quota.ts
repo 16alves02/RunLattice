@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PLAN_LIMITS, resolveEntitledPlan } from "@/lib/billing-core";
 import { getBillingPeriodEnd, getBillingPeriodStart } from "@/lib/billing";
@@ -36,8 +36,8 @@ export async function createQuotaBoundWorkflowRun<T>(input: {
   workflowId: string;
   create: (transaction: Prisma.TransactionClient) => Promise<T>;
   now?: Date;
-}): Promise<RunQuotaResult<T>> {
-  return prisma.$transaction(async (transaction) => {
+}, database: PrismaClient = prisma): Promise<RunQuotaResult<T>> {
+  return database.$transaction(async (transaction) => {
     // Serialize admissions per workspace to prevent simultaneous requests
     // from consuming the same final monthly execution slot or active workflow slot.
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.organizationId}, 0))::text AS lock_value`;
