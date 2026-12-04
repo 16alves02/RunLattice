@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         where: { organizationId: input.organizationId as string },
         data: {
           status: "REQUESTED",
-          providerRevocationInventory: inventory as Prisma.InputJsonValue,
+          providerRevocationInventory: inventory as unknown as Prisma.InputJsonValue,
           attempts: 0,
           stripeReconciledAt: null,
           nextAttemptAt: new Date(),
