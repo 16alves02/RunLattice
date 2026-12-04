@@ -6,6 +6,7 @@ function createDatabase(input: {
   activeRuns?: number;
   activeAIReservations?: number;
   runs?: Array<{ id: string }>;
+  pendingCheckout?: boolean;
 } = {}) {
   const deletion = {
     organizationId: "workspace-1",
@@ -37,7 +38,7 @@ function createDatabase(input: {
   const database = {
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
     workspaceDeletion: { updateMany },
-    billingCustomer: { findFirst: vi.fn().mockResolvedValue(null) },
+    billingCustomer: { findFirst: vi.fn().mockResolvedValue(input.pendingCheckout ? { id: "billing-customer-1" } : null) },
     workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0), findMany: vi.fn().mockResolvedValue(input.runs ?? []) },
     workflow: { findMany: vi.fn().mockResolvedValue([]) },
     webhookDelivery: { findMany: vi.fn().mockResolvedValue([]) },
@@ -74,6 +75,18 @@ describe("workspace deletion worker", () => {
       where: { organizationId: "workspace-1", leaseToken: "lease-1", status: "PROCESSING" },
       data: expect.objectContaining({ status: "REQUESTED" }),
     }));
+  });
+
+  it("waits for recent in-flight Checkout reservations before purging the workspace", async () => {
+    const { database, transaction } = createDatabase({ pendingCheckout: true });
+
+    const result = await processWorkspaceDeletionBatch(database as never);
+
+    expect(result).toEqual({ claimed: true, completed: false, blocked: false, deferred: true });
+    expect(database.billingCustomer.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ checkoutRequestId: { not: null }, checkoutSessionId: null }),
+    }));
+    expect(transaction.organization.delete).not.toHaveBeenCalled();
   });
 
   it("deletes workflow run history in bounded batches before finalizing", async () => {
