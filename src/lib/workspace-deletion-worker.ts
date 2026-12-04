@@ -579,10 +579,7 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
       return { claimed: true, completed: false, blocked: false, deferred: true };
     }
 
-    const billingGraceEndsAt = Math.max(
-      deletion.requestedAt.getTime() + 10 * 60_000,
-      (deletion.portalSessionRequestedAt?.getTime() ?? 0) + 6 * 60_000,
-    );
+    const billingGraceEndsAt = deletion.requestedAt.getTime() + 10 * 60_000;
     const finalScheduleRemovalDue = Date.now() >= billingGraceEndsAt
       && (!deletion.schedulesRemovedAt || deletion.schedulesRemovedAt.getTime() < billingGraceEndsAt);
     if (!deletion.schedulesRemovedAt || finalScheduleRemovalDue) {
