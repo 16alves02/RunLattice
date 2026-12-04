@@ -25,7 +25,8 @@ function createDatabase(input: {
     $queryRaw: queryRaw,
     workspaceDeletion: { updateMany, findUnique },
     workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0) },
-    workflow: { findMany: vi.fn().mockResolvedValue([]), deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    workflow: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    webhookDelivery: { count: vi.fn().mockResolvedValue(0) },
     aiUsageEvent: { count: vi.fn().mockResolvedValue(input.activeAIReservations ?? 0) },
     organization: {
       findUnique: vi.fn().mockResolvedValue({ status: "DELETING" }),
@@ -35,8 +36,9 @@ function createDatabase(input: {
   const database = {
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
     workspaceDeletion: { updateMany },
-    workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0) },
+    workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0), findMany: vi.fn().mockResolvedValue([]) },
     workflow: { findMany: vi.fn().mockResolvedValue([]) },
+    webhookDelivery: { findMany: vi.fn().mockResolvedValue([]) },
     aiUsageEvent: {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       count: vi.fn().mockResolvedValue(input.activeAIReservations ?? 0),
