@@ -21,6 +21,16 @@ function invoiceSubscriptionId(invoice: Stripe.Invoice) {
   return typeof value === "string" ? value : value?.id ?? null;
 }
 
+async function findWorkspaceDeletion(input: { organizationId?: string | null; stripeCustomerId?: string | null; stripeSubscriptionId?: string | null }) {
+  const OR = [
+    ...(input.organizationId ? [{ organizationId: input.organizationId }] : []),
+    ...(input.stripeCustomerId ? [{ stripeCustomerId: input.stripeCustomerId }] : []),
+    ...(input.stripeSubscriptionId ? [{ stripeSubscriptionId: input.stripeSubscriptionId }] : []),
+  ];
+  if (OR.length === 0) return null;
+  return prisma.workspaceDeletion.findFirst({ where: { OR }, select: { organizationId: true } });
+}
+
 async function organizationForCustomer(stripeCustomerId: string | null) {
   if (!stripeCustomerId) return null;
   const customer = await prisma.billingCustomer.findUnique({
@@ -43,6 +53,8 @@ async function handleEvent(event: Stripe.Event): Promise<{
       const stripeCustomerId = customerId(session.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
       const subscriptionId = typeof session.subscription === "string" ? session.subscription : session.subscription?.id;
       if (!organizationId || !stripeCustomerId || !subscriptionId) return {};
+      const deletion = await findWorkspaceDeletion({ organizationId, stripeCustomerId, stripeSubscriptionId: subscriptionId });
+      if (deletion) return { organizationId: deletion.organizationId, objectId: subscriptionId, actionRequired: true };
       // Synchronization owns the immutable customer/workspace association and
       // validates subscription metadata under the workspace transaction lock.
       // Do not create or clear local billing state before that validation passes.
@@ -70,8 +82,10 @@ async function handleEvent(event: Stripe.Event): Promise<{
       const eventSubscription = event.data.object as Stripe.Subscription;
       // Use Stripe's current resource state, not a possibly stale event snapshot.
       const subscription = await getStripe().subscriptions.retrieve(eventSubscription.id);
-      await syncStripeSubscription(subscription, undefined, new Date(event.created * 1000));
       const stripeCustomerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
+      const deletion = await findWorkspaceDeletion({ stripeCustomerId, stripeSubscriptionId: subscription.id });
+      if (deletion) return { organizationId: deletion.organizationId, objectId: subscription.id, actionRequired: true };
+      await syncStripeSubscription(subscription, undefined, new Date(event.created * 1000));
       return {
         organizationId: await organizationForCustomer(stripeCustomerId),
         objectId: subscription.id,
@@ -93,6 +107,8 @@ async function handleEvent(event: Stripe.Event): Promise<{
       if (subscriptionId) {
         const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
         const subscriptionCustomerId = customerId(subscription.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
+        const deletion = await findWorkspaceDeletion({ stripeCustomerId, stripeSubscriptionId: subscriptionId });
+        if (deletion) return { organizationId: deletion.organizationId, objectId: invoice.id, actionRequired: true };
         if (!stripeCustomerId || subscriptionCustomerId !== stripeCustomerId) {
           throw new Error("Invoice customer does not match the referenced Stripe subscription customer.");
         }
@@ -113,6 +129,8 @@ async function handleEvent(event: Stripe.Event): Promise<{
         // failed-invoice event must not blindly downgrade a newer paid state.
         const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
         const subscriptionCustomerId = customerId(subscription.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
+        const deletion = await findWorkspaceDeletion({ stripeCustomerId, stripeSubscriptionId: subscriptionId });
+        if (deletion) return { organizationId: deletion.organizationId, objectId: invoice.id, actionRequired: true };
         if (!stripeCustomerId || subscriptionCustomerId !== stripeCustomerId) {
           throw new Error("Invoice customer does not match the referenced Stripe subscription customer.");
         }
