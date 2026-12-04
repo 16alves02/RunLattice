@@ -437,12 +437,13 @@ async function deleteWorkspaceRunBatch(database: PrismaClient, organizationId: s
     if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) return null;
     const activeRuns = await transaction.workflowRun.count({ where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } } });
     if (activeRuns > 0) return null;
-    const deleted = await transaction.workflowRun.deleteMany({ where: { id: { in: batch.map((run) => run.id) }, workflow: { organizationId } } });
     const renewed = await transaction.workspaceDeletion.updateMany({
       where: { organizationId, leaseToken, status: "PROCESSING" },
       data: { leaseExpiresAt: new Date(Date.now() + 120_000) },
     });
-    return renewed.count === 1 ? deleted.count : null;
+    if (renewed.count !== 1) return null;
+    const deleted = await transaction.workflowRun.deleteMany({ where: { id: { in: batch.map((run) => run.id) }, workflow: { organizationId } } });
+    return deleted.count;
   }, { maxWait: 10_000, timeout: 25_000 });
 }
 
@@ -460,12 +461,13 @@ async function deleteWorkspaceWebhookBatch(database: PrismaClient, organizationI
     if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) return null;
     const activeRuns = await transaction.workflowRun.count({ where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } } });
     if (activeRuns > 0) return null;
-    const deleted = await transaction.webhookDelivery.deleteMany({ where: { id: { in: batch.map((delivery) => delivery.id) }, workflow: { organizationId } } });
     const renewed = await transaction.workspaceDeletion.updateMany({
       where: { organizationId, leaseToken, status: "PROCESSING" },
       data: { leaseExpiresAt: new Date(Date.now() + 120_000) },
     });
-    return renewed.count === 1 ? deleted.count : null;
+    if (renewed.count !== 1) return null;
+    const deleted = await transaction.webhookDelivery.deleteMany({ where: { id: { in: batch.map((delivery) => delivery.id) }, workflow: { organizationId } } });
+    return deleted.count;
   }, { maxWait: 10_000, timeout: 25_000 });
 }
 
@@ -483,12 +485,13 @@ async function deleteWorkspaceWorkflowBatch(database: PrismaClient, organization
     if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) return null;
     const activeRuns = await transaction.workflowRun.count({ where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } } });
     if (activeRuns > 0) return null;
-    const deleted = await transaction.workflow.deleteMany({ where: { id: { in: batch.map((workflow) => workflow.id) }, organizationId } });
     const renewed = await transaction.workspaceDeletion.updateMany({
       where: { organizationId, leaseToken, status: "PROCESSING" },
       data: { leaseExpiresAt: new Date(Date.now() + 120_000) },
     });
-    return renewed.count === 1 ? deleted.count : null;
+    if (renewed.count !== 1) return null;
+    const deleted = await transaction.workflow.deleteMany({ where: { id: { in: batch.map((workflow) => workflow.id) }, organizationId } });
+    return deleted.count;
   }, { maxWait: 10_000, timeout: 25_000 });
 }
 
