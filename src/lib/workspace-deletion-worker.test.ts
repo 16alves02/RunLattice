@@ -25,6 +25,7 @@ function createDatabase(input: {
     $queryRaw: queryRaw,
     workspaceDeletion: { updateMany, findUnique },
     workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0) },
+    workflow: { findMany: vi.fn().mockResolvedValue([]) },
     aiUsageEvent: { count: vi.fn().mockResolvedValue(input.activeAIReservations ?? 0) },
     organization: {
       findUnique: vi.fn().mockResolvedValue({ status: "DELETING" }),
