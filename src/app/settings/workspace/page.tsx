@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { BrandLogo } from "@/components/brand-logo";
 import { SignOutButton } from "@/components/sign-out-button";
 import { WorkspaceDeletionPanel } from "@/components/workspace-deletion-panel";
+import { WorkspaceSwitcher } from "@/components/workspace-switcher";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -57,7 +58,10 @@ export default async function WorkspaceSettingsPage({
   return <main className="main">
     <header className="topbar">
       <BrandLogo variant="sidebar" />
-      <SignOutButton />
+      <div className="top-actions">
+        <WorkspaceSwitcher />
+        <SignOutButton />
+      </div>
     </header>
     <div className="page">
       <div className="page-heading">
