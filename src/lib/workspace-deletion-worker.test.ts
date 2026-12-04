@@ -36,6 +36,7 @@ function createDatabase(input: {
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
     workspaceDeletion: { updateMany },
     workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0) },
+    workflow: { findMany: vi.fn().mockResolvedValue([]) },
     aiUsageEvent: {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       count: vi.fn().mockResolvedValue(input.activeAIReservations ?? 0),
