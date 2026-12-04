@@ -171,6 +171,10 @@ export async function POST(request: Request) {
   }
 
   if (!reservation) {
+    const workspace = await prisma.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+    if (!workspace || workspace.status !== "ACTIVE") {
+      return NextResponse.json({ error: "This workspace is being deleted and cannot start AI requests.", code: "WORKSPACE_DELETING" }, { status: 409 });
+    }
     return NextResponse.json({
       error: "This workspace has reached its monthly AI request or token budget.",
       limits,
