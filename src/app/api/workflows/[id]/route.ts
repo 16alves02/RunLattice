@@ -152,8 +152,10 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     const updateResult = await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))::text AS lock_value`;
+      const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+      if (!workspace || workspace.status !== "ACTIVE") return { workspaceUnavailable: true as const };
       if (nextStatus === "ACTIVE" && existing.status !== "ACTIVE") {
-        await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))::text AS lock_value`;
         const subscription = await transaction.billingSubscription.findUnique({
           where: { organizationId: access.context.organizationId },
           select: { plan: true, status: true, currentPeriodEnd: true },
@@ -163,14 +165,17 @@ export async function PATCH(request: Request, context: RouteContext) {
         const used = await transaction.workflow.count({
           where: { organizationId: access.context.organizationId, status: "ACTIVE" },
         });
-        if (used >= limit) return { quotaExceeded: true as const, used, limit };
+        if (used >= limit) return { quotaExceeded: true as const, used, limit, workspaceUnavailable: false as const };
       }
       const result = await transaction.workflow.updateMany({
         where: { id, organizationId: access.context.organizationId },
         data,
       });
-      return { quotaExceeded: false as const, result };
+      return { quotaExceeded: false as const, result, workspaceUnavailable: false as const };
     });
+    if ("workspaceUnavailable" in updateResult && updateResult.workspaceUnavailable) {
+      return NextResponse.json({ error: "This workspace is being deleted and cannot accept changes.", code: "WORKSPACE_DELETING" }, { status: 409 });
+    }
     if (updateResult.quotaExceeded) {
       return NextResponse.json({
         error: "Your workspace has reached its active workflow limit. Upgrade your plan to activate more.",
