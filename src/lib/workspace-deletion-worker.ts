@@ -180,21 +180,18 @@ async function cancelStripeResources(input: {
   if (input.stripeSubscriptionId) subscriptionIds.add(input.stripeSubscriptionId);
   await input.renewLease();
   if (input.stripeCustomerId) {
-    let startingAfter: string | undefined;
     while (true) {
       await input.renewLease();
       const page = await stripe.checkout.sessions.list({
         customer: input.stripeCustomerId,
         status: "open",
         limit: 100,
-        ...(startingAfter ? { starting_after: startingAfter } : {}),
       });
+      if (page.data.length === 0) break;
       for (const session of page.data) {
         await input.renewLease();
         await stripe.checkout.sessions.expire(session.id);
       }
-      if (!page.has_more || page.data.length === 0) break;
-      startingAfter = page.data[page.data.length - 1].id;
     }
   }
   if (input.stripeCheckoutSessionId) {
