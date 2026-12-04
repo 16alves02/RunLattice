@@ -564,6 +564,19 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
       await deferDeletion(database, organizationId, leaseToken, "Waiting for already-running workflow executions to finish.");
       return { claimed: true, completed: false, blocked: false, deferred: true };
     }
+    const pendingCheckout = await database.billingCustomer.findFirst({
+      where: {
+        organizationId,
+        checkoutRequestId: { not: null },
+        checkoutSessionId: null,
+        checkoutRequestedAt: { gt: new Date(Date.now() - 5 * 60_000) },
+      },
+      select: { id: true },
+    });
+    if (pendingCheckout) {
+      await deferDeletion(database, organizationId, leaseToken, "Waiting for an in-flight Stripe Checkout session to finish or expire.");
+      return { claimed: true, completed: false, blocked: false, deferred: true };
+    }
 
     const billingGraceEndsAt = deletion.requestedAt.getTime() + 10 * 60_000;
     const finalScheduleRemovalDue = Date.now() >= billingGraceEndsAt
