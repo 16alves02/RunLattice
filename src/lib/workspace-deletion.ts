@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 type DeletionInventoryEntry = {
@@ -18,10 +18,10 @@ export async function requestWorkspaceDeletion(input: {
   organizationId: string;
   userId: string;
   now?: Date;
-}): Promise<WorkspaceDeletionRequestResult> {
+}, database: PrismaClient = prisma): Promise<WorkspaceDeletionRequestResult> {
   const now = input.now ?? new Date();
 
-  return prisma.$transaction(async (transaction) => {
+  return database.$transaction(async (transaction) => {
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.organizationId}, 0))`;
 
     const organization = await transaction.organization.findUnique({
