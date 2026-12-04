@@ -112,6 +112,8 @@ export async function GET(request: Request) {
     const email = profile.email.trim().toLowerCase();
     const saved = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${oauthState.organizationId}, 0))`;
+      const workspace = await transaction.organization.findUnique({ where: { id: oauthState.organizationId }, select: { status: true } });
+      if (!workspace || workspace.status !== "ACTIVE") return "workspace_deleting" as const;
       const identityLockKey = `google-account:${email}`;
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
       const verifiedAgain = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
@@ -191,6 +193,7 @@ export async function GET(request: Request) {
       }
       return true;
     }, { maxWait: 10_000, timeout: 20_000 });
+    if (saved === "workspace_deleting") return redirectToIntegrations("error", "workspace_deleting");
     if (!saved) return redirectToIntegrations("error", "connection_limit_reached");
     return redirectToIntegrations("connected");
   } catch {
