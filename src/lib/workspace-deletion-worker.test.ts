@@ -8,6 +8,7 @@ function createDatabase(input: {
 } = {}) {
   const deletion = {
     organizationId: "workspace-1",
+    status: "PROCESSING",
     attempts: 1,
     stripeCustomerId: null,
     stripeSubscriptionId: null,
