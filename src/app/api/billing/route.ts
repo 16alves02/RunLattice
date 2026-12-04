@@ -81,6 +81,7 @@ export async function POST(request: Request) {
               data: {
                 stripeCustomerId: stripeCustomer.id,
                 status: "REQUESTED",
+                attempts: 0,
                 completedAt: null,
                 stripeReconciledAt: null,
                 nextAttemptAt: new Date(),
@@ -106,6 +107,7 @@ export async function POST(request: Request) {
           data: {
             stripeCustomerId: stripeCustomer.id,
             status: "REQUESTED",
+            attempts: 0,
             completedAt: null,
             stripeReconciledAt: null,
             nextAttemptAt: new Date(),
