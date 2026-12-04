@@ -213,11 +213,12 @@ export async function POST(request: Request) {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
       const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
       if (!workspace || workspace.status !== "ACTIVE") {
-        await transaction.workspaceDeletion.updateMany({
+        const tombstone = await transaction.workspaceDeletion.updateMany({
           where: { organizationId: access.context.organizationId },
           data: {
             stripeCustomerId: intent.stripeCustomerId,
             stripeCheckoutSessionId: session.id,
+            ...(typeof session.subscription === "string" ? { stripeSubscriptionId: session.subscription } : {}),
             status: "REQUESTED",
             completedAt: null,
             stripeReconciledAt: null,
@@ -227,7 +228,7 @@ export async function POST(request: Request) {
             lastError: null,
           },
         });
-        return { workspaceDeleting: true as const, saved: false as const };
+        return { workspaceDeleting: true as const, saved: false as const, tombstoneUpdated: tombstone.count === 1 };
       }
       const result = await transaction.billingCustomer.updateMany({
         where: { organizationId: access.context.organizationId, checkoutRequestId: intent.requestId },
@@ -236,7 +237,16 @@ export async function POST(request: Request) {
       return { workspaceDeleting: false as const, saved: result.count === 1 };
     });
     if (persisted.workspaceDeleting) {
-      await stripe.checkout.sessions.expire(session.id).catch(() => undefined);
+      try {
+        const currentSession = await stripe.checkout.sessions.retrieve(session.id);
+        if (currentSession.status === "open") await stripe.checkout.sessions.expire(session.id);
+        if (!persisted.tombstoneUpdated && currentSession.status === "complete" && currentSession.subscription) {
+          const subscriptionId = typeof currentSession.subscription === "string" ? currentSession.subscription : currentSession.subscription.id;
+          await stripe.subscriptions.cancel(subscriptionId);
+        }
+      } catch {
+        // The tombstone worker retries provider reconciliation when its durable record exists.
+      }
       return NextResponse.json({ error: "This workspace is being deleted and billing changes are disabled.", code: "WORKSPACE_DELETING" }, { status: 409 });
     }
     if (!persisted.saved) throw new Error("CHECKOUT_RESERVATION_LOST");
