@@ -5,6 +5,7 @@ function createDatabase(input: {
   inventory?: unknown[];
   activeRuns?: number;
   activeAIReservations?: number;
+  runs?: Array<{ id: string }>;
 } = {}) {
   const deletion = {
     organizationId: "workspace-1",
@@ -24,7 +25,7 @@ function createDatabase(input: {
   const transaction = {
     $queryRaw: queryRaw,
     workspaceDeletion: { updateMany, findUnique },
-    workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0) },
+    workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0), deleteMany: vi.fn().mockResolvedValue({ count: input.runs?.length ?? 0 }) },
     workflow: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     webhookDelivery: { count: vi.fn().mockResolvedValue(0) },
     aiUsageEvent: { count: vi.fn().mockResolvedValue(input.activeAIReservations ?? 0) },
@@ -36,7 +37,7 @@ function createDatabase(input: {
   const database = {
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
     workspaceDeletion: { updateMany },
-    workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0), findMany: vi.fn().mockResolvedValue([]) },
+    workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0), findMany: vi.fn().mockResolvedValue(input.runs ?? []) },
     workflow: { findMany: vi.fn().mockResolvedValue([]) },
     webhookDelivery: { findMany: vi.fn().mockResolvedValue([]) },
     aiUsageEvent: {
@@ -72,6 +73,18 @@ describe("workspace deletion worker", () => {
       where: { organizationId: "workspace-1", leaseToken: "lease-1", status: "PROCESSING" },
       data: expect.objectContaining({ status: "REQUESTED" }),
     }));
+  });
+
+  it("deletes workflow run history in bounded batches before finalizing", async () => {
+    const { database, transaction } = createDatabase({ runs: [{ id: "run-1" }, { id: "run-2" }] });
+
+    const result = await processWorkspaceDeletionBatch(database as never);
+
+    expect(result).toEqual({ claimed: true, completed: false, blocked: false, deferred: true });
+    expect(transaction.workflowRun.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ["run-1", "run-2"] }, workflow: { organizationId: "workspace-1" } },
+    });
+    expect(transaction.organization.delete).not.toHaveBeenCalled();
   });
 
   it("blocks deletion until user-owned credentials are manually revoked", async () => {
