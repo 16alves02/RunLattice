@@ -892,3 +892,14 @@ Safety limits and unresolved validation:
 Validation status: tests, typecheck, lint, Prisma validation, migration replay and build have **not** been executed because this session has no local repository checkout or isolated disposable PostgreSQL/Redis environment. No migrations were applied; no Stripe or OAuth provider API calls were made; no deployment, GitHub Actions, Railway/Supabase changes or main-branch changes were made.
 
 Remaining launch blockers include the separate account-deletion lifecycle, Stripe Customer/PII retention policy, tombstone retention/anonymization policy, provider test-account verification, staging migration replay, Stripe test-mode end-to-end testing, and the full automated test/typecheck/lint/build preflight.
+
+
+### Forty-ninth-pass local validation safety (2026-12-04)
+
+- Added `npm run preflight` to run Prisma validation, typecheck, lint, unit tests, integration tests and production compilation in a single local sequence.
+- Added an automatic `pretest:integration` guard. It loads the local `.env`, permits only loopback PostgreSQL and Redis endpoints, requires `DATABASE_URL` and `DIRECT_URL` to target the same database/port/schema, and checks for a base64-encoded 32-byte test encryption key. This prevents accidental integration-test writes against Railway, Supabase or another remote environment.
+- Added unit tests for the guard's local acceptance, remote-host rejection, mismatched database target rejection and invalid encryption-key rejection.
+- Added `docs/TESTING.md` and updated README API/status information. The README now distinguishes the disabled PGMQ continuation path from the default BullMQ worker and does not claim that the current branch's integration suite has passed CI.
+- The guard script was syntax-checked and exercised in an isolated Node 22.16 environment: valid loopback URLs were accepted; a remote PostgreSQL URL and mismatched local database ports were rejected. This is not a substitute for running the repository's Vitest suites.
+
+The full `npm run preflight` remains unexecuted: this session still has no checkout of the complete repository, dependency installation, disposable PostgreSQL database or Redis service. No migrations, remote databases, provider APIs, deployments, GitHub Actions or production infrastructure were touched.
