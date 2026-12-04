@@ -301,7 +301,9 @@ async function processInventoryEntry(
         ? { ...item, status: "MANUAL_REQUIRED" as const }
         : item);
     } else if (current) {
-      throw new PermanentDeletionError("An integration provider is not supported by the automatic revocation worker.");
+      inventory = inventory.map((item) => item.connectionId === entry.connectionId
+        ? { ...item, status: "MANUAL_REQUIRED" as const }
+        : item);
     }
 
     if (entry.status !== "MANUAL_REQUIRED" && !entry.connectionId.startsWith("ai:") && !current) {
