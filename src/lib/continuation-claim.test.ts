@@ -31,6 +31,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-new",
         workflowStatus: "ACTIVE",
+        organizationStatus: "ACTIVE",
       }],
     ]);
 
@@ -57,6 +58,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "ACTIVE",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
       [{ count: 0 }],
@@ -86,6 +88,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "ACTIVE",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
       [{ count: 0 }],
@@ -123,6 +126,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "ACTIVE",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-1", nodeId: "node-2", status: "CLAIMED" }],
     ]);
@@ -146,6 +150,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "ACTIVE",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
       [{ count: 3 }],
@@ -170,6 +175,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "PAUSED",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
     ], [1, 1]);
@@ -199,6 +205,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "PAUSED",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
     ], [0, 1]);
@@ -223,6 +230,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "ACTIVE",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
     ], [1, 1]);
@@ -250,6 +258,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "ACTIVE",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-old", nodeId: "node-old", status: "DISPATCHED" }],
       [{ id: "continuation-current" }],
@@ -279,6 +288,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "ACTIVE",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-old", nodeId: "node-old", status: "DISPATCHED" }],
       [],
@@ -307,6 +317,8 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: null,
         workflowStatus: "ACTIVE",
+        organizationStatus: null,
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-detached", nodeId: "node-1", status: "DISPATCHED" }],
     ], [1, 1]);
@@ -334,6 +346,7 @@ describe("claimWorkflowContinuation", () => {
         runStatus: "QUEUED",
         organizationId: "org-1",
         workflowStatus: "ACTIVE",
+        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-1", nodeId: "node-2", status: "DISPATCHED" }],
       [{ count: 1 }],
