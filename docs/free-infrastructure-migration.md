@@ -871,3 +871,8 @@ Safety limits and unresolved validation:
 - Discord webhook removal now revokes the remote webhook before deleting the local connection. Existing connections removed before this fix may already have lost the local webhook URL and still require manual review.
 - Account deletion is a separate lifecycle and is not implemented by this workspace deletion saga.
 - The migration is additive and has not been applied to any database. Prisma generation/validation, Postgres migration replay, unit/integration tests and production preflight remain mandatory.
+
+
+## Migration execution safety
+
+- `worker:start` starts only the worker process; it does not apply database migrations during restarts. The explicit `db:release` command runs baseline + `prisma migrate deploy` and must be executed as a separately approved one-off release step after backup, schema review and preflight. It has not been run from this branch.
