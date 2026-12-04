@@ -177,7 +177,7 @@ export function WorkspaceDeletionPanel({
         </div> : null}
         {isOwner && deletion.status === "BLOCKED" ? <button className="btn" type="button" disabled={busy} onClick={() => void retryDeletion()}>Retry deletion</button> : null}
       </> : organizationStatus === "ACTIVE" && canRequestDeletion ? <>
-        <p className="subtitle">Deleting this workspace permanently removes its workflows, run history, webhook deliveries, integrations and workspace data after provider and billing reconciliation. User-owned API keys may require manual revocation. Stripe financial records and the retained billing tombstone follow separate retention rules.</p>
+        <p className="subtitle">Deleting this workspace permanently removes its workflows, run history, webhook deliveries, integrations and workspace data after provider and billing reconciliation. User-owned API keys may require manual revocation. Stripe Customer records and financial records are not erased from Stripe by this process; separate retention rules apply.</p>
         <div className="auth-form">
           <label htmlFor="workspace-delete-confirmation">Type DELETE to confirm</label>
           <input id="workspace-delete-confirmation" className="field-input" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" />
