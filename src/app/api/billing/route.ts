@@ -99,12 +99,24 @@ export async function POST(request: Request) {
           return true;
         });
       } catch (error) {
-        await stripe.customers.del(stripeCustomer.id).catch(() => undefined);
+        // If deletion won the race while Stripe customer creation was in flight,
+        // attach the remote customer to the durable tombstone for reconciliation.
+        await prisma.workspaceDeletion.updateMany({
+          where: { organizationId: access.context.organizationId },
+          data: {
+            stripeCustomerId: stripeCustomer.id,
+            status: "REQUESTED",
+            completedAt: null,
+            stripeReconciledAt: null,
+            nextAttemptAt: new Date(),
+            leaseToken: null,
+            leaseExpiresAt: null,
+            lastError: null,
+          },
+        }).catch(() => undefined);
         throw error;
       }
       if (!customerPersisted) {
-        const tombstone = await prisma.workspaceDeletion.findUnique({ where: { organizationId: access.context.organizationId }, select: { organizationId: true } });
-        if (!tombstone) await stripe.customers.del(stripeCustomer.id).catch(() => undefined);
         return NextResponse.json({ error: "This workspace is being deleted and billing changes are disabled.", code: "WORKSPACE_DELETING" }, { status: 409 });
       }
       customer = await prisma.billingCustomer.findUnique({ where: { organizationId: access.context.organizationId } });
