@@ -10,6 +10,19 @@ type DeletionInventoryEntry = {
   status: "PENDING" | "REVOKED" | "MANUAL_REQUIRED";
 };
 
+export function attestManualCredentialRevocation(inventory: Prisma.JsonValue, connectionId: string) {
+  if (!Array.isArray(inventory)) return { matched: false, inventory: inventory as Prisma.InputJsonValue };
+  const updated = inventory.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+    const record = item as Record<string, Prisma.JsonValue>;
+    if (record.connectionId !== connectionId || record.status !== "MANUAL_REQUIRED") return item;
+    return { ...record, status: "REVOKED" };
+  });
+  const matched = updated.some((item) => item && typeof item === "object" && !Array.isArray(item)
+    && "connectionId" in item && item.connectionId === connectionId && "status" in item && item.status === "REVOKED");
+  return { matched, inventory: updated as unknown as Prisma.InputJsonValue };
+}
+
 type WorkspaceDeletionRequestResult =
   | { accepted: true; alreadyRequested: boolean }
   | { accepted: false; reason: "not_found" | "owner_required" };
