@@ -20,6 +20,13 @@ enum WorkspaceDeletionStatus {
   COMPLETED
 }
 
+enum AccountDeletionStatus {
+  REQUESTED
+  PROCESSING
+  BLOCKED
+  COMPLETED
+}
+
 enum WorkflowStatus {
   DRAFT
   ACTIVE
@@ -153,6 +160,23 @@ model Organization {
   slackOAuthStates    SlackOAuthState[]
 
   @@index([status, createdAt])
+}
+
+// Deliberately independent of User so the completion record survives account cascades.
+model AccountDeletion {
+  id             String               @id @default(cuid())
+  userId         String?              @unique
+  status         AccountDeletionStatus @default(REQUESTED)
+  requestedAt    DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  completedAt    DateTime?
+  attempts       Int                  @default(0)
+  nextAttemptAt  DateTime?
+  leaseToken     String?              @unique
+  leaseExpiresAt DateTime?
+  lastError      String?
+
+  @@index([status, nextAttemptAt])
 }
 
 // Deliberately independent of Organization so this tombstone survives cascades.
