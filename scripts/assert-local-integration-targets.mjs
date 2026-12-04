@@ -26,8 +26,11 @@ const database = readLocalUrl("DATABASE_URL", ["postgres:", "postgresql:"]);
 const direct = readLocalUrl("DIRECT_URL", ["postgres:", "postgresql:"]);
 readLocalUrl("REDIS_URL", ["redis:", "rediss:"]);
 
-if (database.pathname !== direct.pathname) {
-  throw new Error("DATABASE_URL and DIRECT_URL must target the same local database for integration tests.");
+const databasePort = database.port || "5432";
+const directPort = direct.port || "5432";
+if (database.pathname !== direct.pathname || databasePort !== directPort
+  || (database.searchParams.get("schema") ?? "public") !== (direct.searchParams.get("schema") ?? "public")) {
+  throw new Error("DATABASE_URL and DIRECT_URL must target the same local PostgreSQL database, port and schema for integration tests.");
 }
 
 const key = process.env.INTEGRATION_ENCRYPTION_KEY;
