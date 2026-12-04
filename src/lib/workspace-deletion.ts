@@ -11,7 +11,7 @@ type DeletionInventoryEntry = {
 };
 
 export function attestManualCredentialRevocation(inventory: Prisma.JsonValue, connectionId: string) {
-  if (!Array.isArray(inventory)) return { matched: false, inventory: inventory as Prisma.InputJsonValue };
+  if (!Array.isArray(inventory)) return { matched: false, inventory: [] as Prisma.InputJsonValue };
   const updated = inventory.map((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return item;
     const record = item as Record<string, Prisma.JsonValue>;
