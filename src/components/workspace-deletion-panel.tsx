@@ -27,10 +27,12 @@ type DeletionStatus = {
 export function WorkspaceDeletionPanel({
   organizationId,
   isOwner,
+  canRequestDeletion,
   organizationStatus,
 }: {
   organizationId: string;
   isOwner: boolean;
+  canRequestDeletion: boolean;
   organizationStatus: "ACTIVE" | "DELETING" | null;
 }) {
   const [deletion, setDeletion] = useState<DeletionStatus | null>(null);
@@ -173,14 +175,14 @@ export function WorkspaceDeletionPanel({
           </div>)}
         </div> : null}
         {isOwner && deletion.status === "BLOCKED" ? <button className="btn" type="button" disabled={busy} onClick={() => void retryDeletion()}>Retry deletion</button> : null}
-      </> : organizationStatus === "ACTIVE" && isOwner ? <>
+      </> : organizationStatus === "ACTIVE" && canRequestDeletion ? <>
         <p className="subtitle">Deleting this workspace permanently removes its workflows, run history, webhook deliveries, integrations and workspace data after provider and billing reconciliation. User-owned API keys may require manual revocation. Stripe financial records and the retained billing tombstone follow separate retention rules.</p>
         <label className="auth-form">Type DELETE to confirm
           <input className="field-input" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" />
         </label>
         <button className="btn btn-primary" type="button" disabled={busy || confirmation !== "DELETE"} onClick={() => void requestDeletion()}>Request permanent workspace deletion</button>
       </> : organizationStatus === "DELETING" ? <p className="subtitle">The workspace is marked for deletion, but no progress record is available. Contact an owner or support.</p>
-        : <p className="subtitle">Only a workspace owner can request permanent deletion.</p>}
+        : <p className="subtitle">Only a workspace owner with this workspace selected can request permanent deletion.</p>}
     </section>
     {error ? <p className="auth-error" role="alert">{error}</p> : null}
     {notice ? <p className="notice" role="status">{notice}</p> : null}
