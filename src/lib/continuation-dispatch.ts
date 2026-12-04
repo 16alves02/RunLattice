@@ -40,7 +40,6 @@ export async function dispatchPendingWorkflowContinuations(
       WHERE c."status" = 'PENDING'
         AND r."status" = 'QUEUED'
         AND r."currentNodeId" = c."nodeId"
-        AND w."status" = 'ACTIVE'
       ORDER BY c."createdAt" ASC
       LIMIT ${batchSize}
       FOR UPDATE OF c SKIP LOCKED
