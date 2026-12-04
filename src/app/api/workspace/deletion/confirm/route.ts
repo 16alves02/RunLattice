@@ -22,14 +22,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Workspace, credential and explicit revocation confirmation are required." }, { status: 400 });
   }
 
-  const membership = await prisma.member.findFirst({
-    where: { organizationId: input.organizationId, userId: session.user.id },
-    select: { role: true },
-  });
-  if (!membership || !membership.role.split(",").some((role) => role.trim() === "owner")) {
-    return NextResponse.json({ error: "Only a workspace owner can confirm credential revocation." }, { status: 403 });
-  }
-
   try {
     const result = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.organizationId as string}, 0))`;
