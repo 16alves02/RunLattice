@@ -869,6 +869,7 @@ Safety limits and unresolved validation:
 - The deletion worker has not been run against Stripe test mode or real Google/Slack/Discord test grants. It must be tested with provider-owned test accounts before production use.
 - The owner confirmation endpoint trusts the owner's explicit attestation for user-owned API keys; it cannot independently verify revocation at arbitrary providers.
 - Discord webhook removal now revokes the remote webhook before deleting the local connection. Existing connections removed before this fix may already have lost the local webhook URL and still require manual review.
+- The deletion lifecycle currently exposes owner-only API endpoints; a user-facing workspace settings/danger-zone interface and progress polling UI are not implemented yet.
 - Account deletion is a separate lifecycle and is not implemented by this workspace deletion saga.
 - The migration is additive and has not been applied to any database. Prisma generation/validation, Postgres migration replay, unit/integration tests and production preflight remain mandatory.
 
