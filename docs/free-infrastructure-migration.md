@@ -877,3 +877,19 @@ Safety limits and unresolved validation:
 ## Migration execution safety
 
 - `worker:start` starts only the worker process; it does not apply database migrations during restarts. The explicit `db:release` command runs baseline + `prisma migrate deploy` and must be executed as a separately approved one-off release step after backup, schema review and preflight. It has not been run from this branch.
+
+
+### Forty-eighth-pass implementation and safety hardening (2026-12-04)
+
+- Added lifecycle admission checks to the run-quota service and a regression test proving a DELETING workspace cannot create a new run.
+- Added a durable checkout-reservation drain check so a recent checkout request that has not yet persisted its session cannot be missed by the final Stripe reconciliation.
+- Added Stripe ownership checks before cancellation: customer metadata must match the retained workspace, checkout session metadata/client reference must match, and subscriptions must belong to the verified customer (or carry matching workspace metadata when no customer mapping exists). Open Checkout session pagination is bounded; expiry races are re-read and treated as terminal only when confirmed.
+- Added durable schedule-removal tracking. Scheduled repeatable jobs are removed when deletion starts and again at the end of the billing grace period, covering a schedule sync that was already in flight.
+- Workspace data is purged in bounded transactions: workflow runs (with their step/outbox/continuation cascades), webhook deliveries, then workflow definitions. Finalization verifies that no workflow/run/webhook rows remain before deleting the Organization. This avoids orphaned Workflow rows because the Organization relation uses SET NULL and avoids one unbounded cascade transaction.
+- Added progress counts for remaining runs, workflows, webhook deliveries and AI reservations to the sanitized deletion status endpoint.
+- Added RLS checks for the WorkspaceDeletion and WorkflowRunContinuation internal tables, plus delayed-Stripe-webhook, checkout-reservation, run-admission and batched-purge regression tests.
+- Changed `worker:start` so worker restarts never run migrations implicitly. `db:release` is the explicit one-off command and now validates the Prisma schema before baseline/deploy.
+
+Validation status: tests, typecheck, lint, Prisma validation, migration replay and build have **not** been executed because this session has no local repository checkout or isolated disposable PostgreSQL/Redis environment. No migrations were applied; no Stripe or OAuth provider API calls were made; no deployment, GitHub Actions, Railway/Supabase changes or main-branch changes were made.
+
+Remaining launch blockers include the missing user-facing deletion/progress UI, separate account-deletion lifecycle, Stripe Customer/PII retention policy, tombstone retention/anonymization policy, provider test-account verification, staging migration replay, Stripe test-mode end-to-end testing, and the full automated test/typecheck/lint/build preflight.
