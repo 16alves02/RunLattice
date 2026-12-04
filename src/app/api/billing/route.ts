@@ -29,12 +29,17 @@ export async function POST(request: Request) {
     const origin = getAppOrigin(request.url);
 
     if (parsed.data.action === "portal") {
-      const customer = await prisma.billingCustomer.findUnique({
-        where: { organizationId: access.context.organizationId },
+      const portalAccess = await prisma.$transaction(async (transaction) => {
+        await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+        const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+        if (!workspace || workspace.status !== "ACTIVE") return { unavailable: true as const };
+        const customer = await transaction.billingCustomer.findUnique({ where: { organizationId: access.context.organizationId } });
+        return customer ? { unavailable: false as const, customer } : { unavailable: false as const, customer: null };
       });
-      if (!customer) return NextResponse.json({ error: "No Stripe customer exists for this workspace yet." }, { status: 404 });
+      if (portalAccess.unavailable) return NextResponse.json({ error: "This workspace is being deleted and billing changes are disabled.", code: "WORKSPACE_DELETING" }, { status: 409 });
+      if (!portalAccess.customer) return NextResponse.json({ error: "No Stripe customer exists for this workspace yet." }, { status: 404 });
       const session = await stripe.billingPortal.sessions.create({
-        customer: customer.stripeCustomerId,
+        customer: portalAccess.customer.stripeCustomerId,
         return_url: `${origin}/billing`,
       });
       return NextResponse.json({ url: session.url });
@@ -52,11 +57,12 @@ export async function POST(request: Request) {
 
     const [user, organization] = await Promise.all([
       prisma.user.findUnique({ where: { id: access.context.userId }, select: { email: true } }),
-      prisma.organization.findUnique({ where: { id: access.context.organizationId }, select: { name: true } }),
+      prisma.organization.findUnique({ where: { id: access.context.organizationId }, select: { name: true, status: true } }),
     ]);
     if (!organization) throw new Error("WORKSPACE_NOT_FOUND");
 
     // Customer creation is idempotent and outside the database transaction.
+    if (organization.status !== "ACTIVE") return NextResponse.json({ error: "This workspace is being deleted and billing changes are disabled.", code: "WORKSPACE_DELETING" }, { status: 409 });
     let customer = await prisma.billingCustomer.findUnique({ where: { organizationId: access.context.organizationId } });
     if (!customer) {
       const stripeCustomer = await stripe.customers.create({
@@ -64,15 +70,51 @@ export async function POST(request: Request) {
         name: organization.name,
         metadata: { organizationId: access.context.organizationId },
       }, { idempotencyKey: `runlattice-customer-${access.context.organizationId}` });
-      customer = await prisma.billingCustomer.upsert({
-        where: { organizationId: access.context.organizationId },
-        create: { organizationId: access.context.organizationId, stripeCustomerId: stripeCustomer.id },
-        update: {},
-      });
+      let customerPersisted = false;
+      try {
+        customerPersisted = await prisma.$transaction(async (transaction) => {
+          await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+          const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+          if (!workspace || workspace.status !== "ACTIVE") {
+            await transaction.workspaceDeletion.updateMany({
+              where: { organizationId: access.context.organizationId },
+              data: {
+                stripeCustomerId: stripeCustomer.id,
+                status: "REQUESTED",
+                completedAt: null,
+                stripeReconciledAt: null,
+                nextAttemptAt: new Date(),
+                leaseToken: null,
+                leaseExpiresAt: null,
+                lastError: null,
+              },
+            });
+            return false;
+          }
+          await transaction.billingCustomer.upsert({
+            where: { organizationId: access.context.organizationId },
+            create: { organizationId: access.context.organizationId, stripeCustomerId: stripeCustomer.id },
+            update: {},
+          });
+          return true;
+        });
+      } catch (error) {
+        await stripe.customers.del(stripeCustomer.id).catch(() => undefined);
+        throw error;
+      }
+      if (!customerPersisted) {
+        const tombstone = await prisma.workspaceDeletion.findUnique({ where: { organizationId: access.context.organizationId }, select: { organizationId: true } });
+        if (!tombstone) await stripe.customers.del(stripeCustomer.id).catch(() => undefined);
+        return NextResponse.json({ error: "This workspace is being deleted and billing changes are disabled.", code: "WORKSPACE_DELETING" }, { status: 409 });
+      }
+      customer = await prisma.billingCustomer.findUnique({ where: { organizationId: access.context.organizationId } });
     }
+    if (!customer) throw new Error("BILLING_CUSTOMER_NOT_PERSISTED");
 
     const intent = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+      const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+      if (!workspace || workspace.status !== "ACTIVE") throw new Error("WORKSPACE_DELETING");
       const existingSubscription = await transaction.billingSubscription.findUnique({
         where: { organizationId: access.context.organizationId },
       });
@@ -155,22 +197,43 @@ export async function POST(request: Request) {
     }, { idempotencyKey: `runlattice-checkout-${intent.requestId}` });
     if (!session.url || !session.expires_at) throw new Error("STRIPE_CHECKOUT_URL_MISSING");
 
-    const persisted = await prisma.billingCustomer.updateMany({
-      where: {
-        organizationId: access.context.organizationId,
-        checkoutRequestId: intent.requestId,
-      },
-      data: {
-        checkoutSessionId: session.id,
-        checkoutExpiresAt: new Date(session.expires_at * 1000),
-      },
+    const persisted = await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+      const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+      if (!workspace || workspace.status !== "ACTIVE") {
+        await transaction.workspaceDeletion.updateMany({
+          where: { organizationId: access.context.organizationId },
+          data: {
+            stripeCustomerId: intent.stripeCustomerId,
+            stripeCheckoutSessionId: session.id,
+            status: "REQUESTED",
+            completedAt: null,
+            stripeReconciledAt: null,
+            nextAttemptAt: new Date(),
+            leaseToken: null,
+            leaseExpiresAt: null,
+            lastError: null,
+          },
+        });
+        return { workspaceDeleting: true as const, saved: false as const };
+      }
+      const result = await transaction.billingCustomer.updateMany({
+        where: { organizationId: access.context.organizationId, checkoutRequestId: intent.requestId },
+        data: { checkoutSessionId: session.id, checkoutExpiresAt: new Date(session.expires_at * 1000) },
+      });
+      return { workspaceDeleting: false as const, saved: result.count === 1 };
     });
-    if (persisted.count !== 1) throw new Error("CHECKOUT_RESERVATION_LOST");
+    if (persisted.workspaceDeleting) {
+      await stripe.checkout.sessions.expire(session.id).catch(() => undefined);
+      return NextResponse.json({ error: "This workspace is being deleted and billing changes are disabled.", code: "WORKSPACE_DELETING" }, { status: 409 });
+    }
+    if (!persisted.saved) throw new Error("CHECKOUT_RESERVATION_LOST");
     return NextResponse.json({ url: session.url });
 
   } catch (error) {
     const code = error instanceof Error ? error.message : "Unknown error";
     if (code === "WORKSPACE_NOT_FOUND") return NextResponse.json({ error: "Workspace not found." }, { status: 404 });
+    if (code === "WORKSPACE_DELETING") return NextResponse.json({ error: "This workspace is being deleted and billing changes are disabled.", code: "WORKSPACE_DELETING" }, { status: 409 });
     if (code === "SUBSCRIPTION_EXISTS" || code === "CHECKOUT_ALREADY_COMPLETED") {
       return NextResponse.json({ error: "This workspace already has a subscription or a completed checkout. Use the billing portal or wait for Stripe confirmation." }, { status: 409 });
     }
