@@ -127,7 +127,7 @@ async function claimDeletion(database: PrismaClient, now: Date) {
     if (updated.count !== 1) return null;
     const deletion = await transaction.workspaceDeletion.findUnique({
       where: { organizationId: row.organizationId },
-      select: { organizationId: true, attempts: true, stripeCustomerId: true, stripeSubscriptionId: true, stripeCheckoutSessionId: true, providerRevocationInventory: true },
+      select: { organizationId: true, requestedAt: true, attempts: true, stripeCustomerId: true, stripeSubscriptionId: true, stripeCheckoutSessionId: true, stripeReconciledAt: true, providerRevocationInventory: true },
     });
     return deletion ? { ...deletion, leaseToken: token } : null;
   });
@@ -171,6 +171,7 @@ async function cancelStripeResources(input: {
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
   stripeCheckoutSessionId: string | null;
+  organizationId: string;
   renewLease: () => Promise<void>;
 }) {
   if (!input.stripeCustomerId && !input.stripeSubscriptionId && !input.stripeCheckoutSessionId) return;
@@ -178,6 +179,24 @@ async function cancelStripeResources(input: {
   const subscriptionIds = new Set<string>();
   if (input.stripeSubscriptionId) subscriptionIds.add(input.stripeSubscriptionId);
   await input.renewLease();
+  if (input.stripeCustomerId) {
+    let startingAfter: string | undefined;
+    while (true) {
+      await input.renewLease();
+      const page = await stripe.checkout.sessions.list({
+        customer: input.stripeCustomerId,
+        status: "open",
+        limit: 100,
+        ...(startingAfter ? { starting_after: startingAfter } : {}),
+      });
+      for (const session of page.data) {
+        await input.renewLease();
+        await stripe.checkout.sessions.expire(session.id);
+      }
+      if (!page.has_more || page.data.length === 0) break;
+      startingAfter = page.data[page.data.length - 1].id;
+    }
+  }
   if (input.stripeCheckoutSessionId) {
     await input.renewLease();
     const session = await stripe.checkout.sessions.retrieve(input.stripeCheckoutSessionId);
@@ -342,9 +361,11 @@ async function finalizeDeletion(database: PrismaClient, organizationId: string, 
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
     const deletion = await transaction.workspaceDeletion.findUnique({
       where: { organizationId },
-      select: { status: true, leaseToken: true, providerRevocationInventory: true },
+      select: { status: true, leaseToken: true, requestedAt: true, providerRevocationInventory: true },
     });
     if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) return "lease_lost" as const;
+
+    if (Date.now() < deletion.requestedAt.getTime() + 10 * 60_000) return "grace_period" as const;
 
     const inventory = parseInventory(deletion.providerRevocationInventory);
     if (inventory.some((entry) => entry.status !== "REVOKED")) return "manual_required" as const;
@@ -399,12 +420,24 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
       return { claimed: true, completed: false, blocked: false, deferred: true };
     }
 
-    await cancelStripeResources({
-      stripeCustomerId: deletion.stripeCustomerId,
-      stripeSubscriptionId: deletion.stripeSubscriptionId,
-      stripeCheckoutSessionId: deletion.stripeCheckoutSessionId,
-      renewLease: () => renewDeletionLease(database, organizationId, leaseToken),
-    });
+    const finalReconciliationDue = Date.now() >= deletion.requestedAt.getTime() + 10 * 60_000;
+    const stripeResourcesExist = Boolean(deletion.stripeCustomerId || deletion.stripeSubscriptionId || deletion.stripeCheckoutSessionId);
+    const stripeReconciliationDue = stripeResourcesExist && (!deletion.stripeReconciledAt
+      || Date.now() - deletion.stripeReconciledAt.getTime() >= 60_000 || finalReconciliationDue);
+    if (stripeReconciliationDue) {
+      await cancelStripeResources({
+        organizationId,
+        stripeCustomerId: deletion.stripeCustomerId,
+        stripeSubscriptionId: deletion.stripeSubscriptionId,
+        stripeCheckoutSessionId: deletion.stripeCheckoutSessionId,
+        renewLease: () => renewDeletionLease(database, organizationId, leaseToken),
+      });
+      const reconciled = await database.workspaceDeletion.updateMany({
+        where: { organizationId, leaseToken, status: "PROCESSING" },
+        data: { stripeReconciledAt: new Date(), leaseExpiresAt: new Date(Date.now() + 120_000) },
+      });
+      if (reconciled.count !== 1) throw new Error("Workspace deletion lease was lost after Stripe reconciliation.");
+    }
 
     let inventory = parseInventory(deletion.providerRevocationInventory);
     for (const entry of inventory) {
@@ -428,6 +461,10 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
     if (result === "completed") return { claimed: true, completed: true, blocked: false, deferred: false };
     if (result === "active_runs") {
       await deferDeletion(database, organizationId, leaseToken, "Waiting for already-running workflow executions to finish.");
+      return { claimed: true, completed: false, blocked: false, deferred: true };
+    }
+    if (result === "grace_period") {
+      await deferDeletion(database, organizationId, leaseToken, "Waiting for in-flight billing sessions and portal links to expire before final deletion.");
       return { claimed: true, completed: false, blocked: false, deferred: true };
     }
     if (result === "manual_required") {
