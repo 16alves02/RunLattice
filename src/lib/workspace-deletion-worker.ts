@@ -1,0 +1,392 @@
+import { randomUUID } from "node:crypto";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { decryptSecret } from "@/lib/secrets";
+import { getStripe } from "@/lib/stripe";
+
+type InventoryStatus = "PENDING" | "REVOKED" | "MANUAL_REQUIRED";
+type InventoryEntry = {
+  connectionId: string;
+  provider: string;
+  name: string;
+  credentialsCiphertext: string;
+  encryptionContext: string;
+  status: InventoryStatus;
+};
+
+class PermanentDeletionError extends Error {}
+
+function parseInventory(value: Prisma.JsonValue): InventoryEntry[] {
+  if (!Array.isArray(value)) throw new PermanentDeletionError("Workspace deletion inventory is invalid.");
+  return value.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new PermanentDeletionError("Workspace deletion inventory contains an invalid entry.");
+    }
+    const record = item as Record<string, Prisma.JsonValue>;
+    if (typeof record.connectionId !== "string" || typeof record.provider !== "string"
+      || typeof record.name !== "string" || typeof record.credentialsCiphertext !== "string"
+      || typeof record.encryptionContext !== "string"
+      || !["PENDING", "REVOKED", "MANUAL_REQUIRED"].includes(String(record.status))) {
+      throw new PermanentDeletionError("Workspace deletion inventory contains an invalid entry.");
+    }
+    return {
+      connectionId: record.connectionId,
+      provider: record.provider,
+      name: record.name,
+      credentialsCiphertext: record.credentialsCiphertext,
+      encryptionContext: record.encryptionContext,
+      status: record.status as InventoryStatus,
+    };
+  });
+}
+
+function parseCredentials(ciphertext: string, context: string): Record<string, unknown> {
+  let value: unknown;
+  try {
+    value = JSON.parse(decryptSecret(ciphertext, context));
+  } catch {
+    throw new PermanentDeletionError("A stored provider credential could not be decrypted; local data was retained.");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new PermanentDeletionError("A stored provider credential is invalid; local data was retained.");
+  }
+  return value as Record<string, unknown>;
+}
+
+async function revokeGoogle(refreshToken: string) {
+  const response = await fetch("https://oauth2.googleapis.com/revoke", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token: refreshToken }),
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error("Google token revocation could not be confirmed.");
+}
+
+async function revokeSlackToken(token: string) {
+  const response = await fetch("https://slack.com/api/auth.revoke", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(),
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error("Slack token revocation could not be confirmed.");
+  const result: unknown = await response.json();
+  if (result && typeof result === "object" && "ok" in result && result.ok === true
+    && "revoked" in result && result.revoked === true) return;
+  if (result && typeof result === "object" && "error" in result && result.error === "invalid_auth") return;
+  throw new Error("Slack token revocation could not be confirmed.");
+}
+
+async function revokeDiscordWebhook(webhookUrl: string) {
+  let url: URL;
+  try { url = new URL(webhookUrl); }
+  catch { throw new PermanentDeletionError("A Discord webhook URL is invalid; local data was retained."); }
+  if (url.protocol !== "https:" || !["discord.com", "discordapp.com"].includes(url.hostname)
+    || !url.pathname.startsWith("/api/webhooks/") || url.username || url.password || url.search || url.hash) {
+    throw new PermanentDeletionError("A Discord webhook URL failed the provider safety check; local data was retained.");
+  }
+  const response = await fetch(url, {
+    method: "DELETE",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok && response.status !== 404) throw new Error("Discord webhook revocation could not be confirmed.");
+}
+
+async function claimDeletion(database: PrismaClient, now: Date) {
+  const token = randomUUID();
+  return database.$transaction(async (transaction) => {
+    const rows = await transaction.$queryRaw<Array<{ organizationId: string }>>`
+      SELECT "organizationId"
+      FROM "WorkspaceDeletion"
+      WHERE "status" IN ('REQUESTED', 'PROCESSING')
+        AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= ${now})
+        AND ("leaseExpiresAt" IS NULL OR "leaseExpiresAt" < ${now})
+      ORDER BY "requestedAt" ASC
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    `;
+    const row = rows[0];
+    if (!row) return null;
+    const updated = await transaction.workspaceDeletion.updateMany({
+      where: {
+        organizationId: row.organizationId,
+        status: { in: ["REQUESTED", "PROCESSING"] },
+        OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: now } }],
+      },
+      data: {
+        status: "PROCESSING",
+        leaseToken: token,
+        leaseExpiresAt: new Date(now.getTime() + 120_000),
+        attempts: { increment: 1 },
+        lastError: null,
+      },
+    });
+    if (updated.count !== 1) return null;
+    const deletion = await transaction.workspaceDeletion.findUnique({
+      where: { organizationId: row.organizationId },
+      select: { organizationId: true, attempts: true, stripeCustomerId: true, stripeSubscriptionId: true, stripeCheckoutSessionId: true, providerRevocationInventory: true },
+    });
+    return deletion ? { ...deletion, leaseToken: token } : null;
+  });
+}
+
+async function deferDeletion(database: PrismaClient, organizationId: string, leaseToken: string, message: string) {
+  await database.workspaceDeletion.updateMany({
+    where: { organizationId, leaseToken, status: "PROCESSING" },
+    data: {
+      status: "REQUESTED",
+      leaseToken: null,
+      leaseExpiresAt: null,
+      nextAttemptAt: new Date(Date.now() + 30_000),
+      lastError: message,
+    },
+  });
+}
+
+async function blockDeletion(database: PrismaClient, organizationId: string, leaseToken: string, message: string) {
+  await database.workspaceDeletion.updateMany({
+    where: { organizationId, leaseToken, status: "PROCESSING" },
+    data: {
+      status: "BLOCKED",
+      leaseToken: null,
+      leaseExpiresAt: null,
+      nextAttemptAt: null,
+      lastError: message,
+    },
+  });
+}
+
+async function cancelStripeResources(input: {
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+  stripeCheckoutSessionId: string | null;
+}) {
+  if (!input.stripeCustomerId && !input.stripeSubscriptionId && !input.stripeCheckoutSessionId) return;
+  const stripe = getStripe();
+  if (input.stripeCheckoutSessionId) {
+    const session = await stripe.checkout.sessions.retrieve(input.stripeCheckoutSessionId);
+    if (session.status === "open") await stripe.checkout.sessions.expire(input.stripeCheckoutSessionId);
+  }
+  if (input.stripeSubscriptionId) {
+    const subscription = await stripe.subscriptions.retrieve(input.stripeSubscriptionId);
+    if (subscription.status !== "canceled" && subscription.status !== "incomplete_expired") {
+      await stripe.subscriptions.cancel(input.stripeSubscriptionId);
+    }
+    const verified = await stripe.subscriptions.retrieve(input.stripeSubscriptionId);
+    if (verified.status !== "canceled" && verified.status !== "incomplete_expired") {
+      throw new Error("Stripe subscription cancellation could not be verified.");
+    }
+  }
+}
+
+async function processInventoryEntry(
+  database: PrismaClient,
+  organizationId: string,
+  leaseToken: string,
+  inventory: InventoryEntry[],
+  entry: InventoryEntry,
+) {
+  await database.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
+    const deletion = await transaction.workspaceDeletion.findUnique({
+      where: { organizationId },
+      select: { leaseToken: true, status: true },
+    });
+    if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) {
+      throw new Error("Workspace deletion lease was lost.");
+    }
+
+    const current = entry.connectionId.startsWith("ai:")
+      ? null
+      : await transaction.integrationConnection.findFirst({
+          where: { id: entry.connectionId, organizationId },
+          select: { id: true, provider: true, name: true, credentialsCiphertext: true },
+        });
+
+    if (entry.provider === "google" && current) {
+      const identityLockKey = `google-account:${entry.name}`;
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${entry.connectionId}, 0))`;
+      const shared = await transaction.integrationConnection.count({
+        where: { provider: "google", name: entry.name, id: { not: entry.connectionId } },
+      });
+      if (shared === 0) {
+        const credentials = parseCredentials(current.credentialsCiphertext, entry.encryptionContext);
+        if (typeof credentials.refreshToken !== "string" || !credentials.refreshToken) {
+          throw new PermanentDeletionError("A Google connection has no usable refresh token; local data was retained.");
+        }
+        await revokeGoogle(credentials.refreshToken);
+      }
+      const removed = await transaction.integrationConnection.deleteMany({
+        where: { id: entry.connectionId, organizationId, provider: "google", credentialsCiphertext: current.credentialsCiphertext },
+      });
+      if (removed.count !== 1) throw new Error("The Google connection changed during workspace deletion.");
+    } else if (entry.provider === "slack" && current) {
+      const teamId = /\((T[A-Z0-9]{8,})\)$/.exec(entry.name)?.[1];
+      if (!teamId) throw new PermanentDeletionError("A Slack workspace identity is invalid; local data was retained.");
+      const identityLockKey = `slack-team:${teamId}`;
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identityLockKey}, 0))`;
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${entry.connectionId}, 0))`;
+      const shared = await transaction.integrationConnection.count({
+        where: { provider: "slack", name: { endsWith: `(${teamId})` }, id: { not: entry.connectionId } },
+      });
+      if (shared === 0) {
+        const credentials = parseCredentials(current.credentialsCiphertext, entry.encryptionContext);
+        if (typeof credentials.accessToken !== "string" || !credentials.accessToken) {
+          throw new PermanentDeletionError("A Slack connection has no usable access token; local data was retained.");
+        }
+        if (typeof credentials.refreshToken === "string" && credentials.refreshToken) {
+          await revokeSlackToken(credentials.refreshToken);
+        }
+        const accessExpired = typeof credentials.expiresAt === "string"
+          && Number.isFinite(Date.parse(credentials.expiresAt)) && Date.parse(credentials.expiresAt) <= Date.now();
+        if (!accessExpired) await revokeSlackToken(credentials.accessToken);
+      }
+      const removed = await transaction.integrationConnection.deleteMany({
+        where: { id: entry.connectionId, organizationId, provider: "slack", credentialsCiphertext: current.credentialsCiphertext },
+      });
+      if (removed.count !== 1) throw new Error("The Slack connection changed during workspace deletion.");
+    } else if (entry.provider === "discord" && current) {
+      const credentials = parseCredentials(current.credentialsCiphertext, entry.encryptionContext);
+      if (typeof credentials.webhookUrl !== "string" || !credentials.webhookUrl) {
+        throw new PermanentDeletionError("A Discord connection has no usable webhook URL; local data was retained.");
+      }
+      await revokeDiscordWebhook(credentials.webhookUrl);
+      const removed = await transaction.integrationConnection.deleteMany({
+        where: { id: entry.connectionId, organizationId, provider: "discord", credentialsCiphertext: current.credentialsCiphertext },
+      });
+      if (removed.count !== 1) throw new Error("The Discord connection changed during workspace deletion.");
+    } else if (entry.provider === "http" || entry.provider.startsWith("ai:") || (current && !["google", "slack", "discord"].includes(entry.provider))) {
+      // User-owned API keys cannot be revoked safely without provider-specific APIs.
+      // Keep the encrypted material and block final deletion until the owner confirms revocation.
+      inventory = inventory.map((item) => item.connectionId === entry.connectionId
+        ? { ...item, status: "MANUAL_REQUIRED" as const }
+        : item);
+    } else if (current) {
+      throw new PermanentDeletionError("An integration provider is not supported by the automatic revocation worker.");
+    }
+
+    if (entry.status !== "MANUAL_REQUIRED" && !entry.connectionId.startsWith("ai:") && !current) {
+      inventory = inventory.map((item) => item.connectionId === entry.connectionId
+        ? { ...item, status: "REVOKED" as const }
+        : item);
+    } else if (entry.provider === "google" || entry.provider === "slack" || entry.provider === "discord") {
+      inventory = inventory.map((item) => item.connectionId === entry.connectionId
+        ? { ...item, status: "REVOKED" as const }
+        : item);
+    }
+
+    const saved = await transaction.workspaceDeletion.updateMany({
+      where: { organizationId, leaseToken, status: "PROCESSING" },
+      data: { providerRevocationInventory: inventory as unknown as Prisma.InputJsonValue },
+    });
+    if (saved.count !== 1) throw new Error("Workspace deletion inventory lease was lost.");
+  }, { maxWait: 10_000, timeout: 25_000 });
+}
+
+async function finalizeDeletion(database: PrismaClient, organizationId: string, leaseToken: string) {
+  return database.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
+    const deletion = await transaction.workspaceDeletion.findUnique({
+      where: { organizationId },
+      select: { status: true, leaseToken: true, providerRevocationInventory: true },
+    });
+    if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) return "lease_lost" as const;
+
+    const inventory = parseInventory(deletion.providerRevocationInventory);
+    if (inventory.some((entry) => entry.status !== "REVOKED")) return "manual_required" as const;
+
+    const activeRuns = await transaction.workflowRun.count({
+      where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } },
+    });
+    if (activeRuns > 0) return "active_runs" as const;
+
+    const organization = await transaction.organization.findUnique({
+      where: { id: organizationId },
+      select: { status: true },
+    });
+    if (organization && organization.status !== "DELETING") return "workspace_state_changed" as const;
+    if (organization) await transaction.organization.delete({ where: { id: organizationId } });
+
+    const completed = await transaction.workspaceDeletion.updateMany({
+      where: { organizationId, leaseToken, status: "PROCESSING" },
+      data: {
+        status: "COMPLETED",
+        completedAt: new Date(),
+        providerRevocationInventory: [],
+        leaseToken: null,
+        leaseExpiresAt: null,
+        nextAttemptAt: null,
+        lastError: null,
+      },
+    });
+    if (completed.count !== 1) throw new Error("Workspace deletion completion could not be committed.");
+    return "completed" as const;
+  }, { maxWait: 10_000, timeout: 30_000 });
+}
+
+export async function processWorkspaceDeletionBatch(database: PrismaClient) {
+  const deletion = await claimDeletion(database, new Date());
+  if (!deletion) return { claimed: false, completed: false, blocked: false, deferred: false };
+
+  const { organizationId, leaseToken, attempts } = deletion;
+  try {
+    const activeRuns = await database.workflowRun.count({
+      where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } },
+    });
+    if (activeRuns > 0) {
+      await deferDeletion(database, organizationId, leaseToken, "Waiting for already-running workflow executions to finish.");
+      return { claimed: true, completed: false, blocked: false, deferred: true };
+    }
+
+    await cancelStripeResources({
+      stripeCustomerId: deletion.stripeCustomerId,
+      stripeSubscriptionId: deletion.stripeSubscriptionId,
+      stripeCheckoutSessionId: deletion.stripeCheckoutSessionId,
+    });
+
+    let inventory = parseInventory(deletion.providerRevocationInventory);
+    for (const entry of inventory) {
+      if (entry.status !== "PENDING") continue;
+      await processInventoryEntry(database, organizationId, leaseToken, inventory, entry);
+      const latest = await database.workspaceDeletion.findUnique({
+        where: { organizationId },
+        select: { providerRevocationInventory: true },
+      });
+      if (!latest) throw new Error("Workspace deletion record disappeared during provider revocation.");
+      inventory = parseInventory(latest.providerRevocationInventory);
+    }
+
+    if (inventory.some((entry) => entry.status === "MANUAL_REQUIRED")) {
+      await blockDeletion(database, organizationId, leaseToken, "Manual revocation is required for one or more user-owned API credentials. Revoke them at their provider, then confirm each item.");
+      return { claimed: true, completed: false, blocked: true, deferred: false };
+    }
+
+    const result = await finalizeDeletion(database, organizationId, leaseToken);
+    if (result === "completed") return { claimed: true, completed: true, blocked: false, deferred: false };
+    if (result === "active_runs") {
+      await deferDeletion(database, organizationId, leaseToken, "Waiting for already-running workflow executions to finish.");
+      return { claimed: true, completed: false, blocked: false, deferred: true };
+    }
+    if (result === "manual_required") {
+      await blockDeletion(database, organizationId, leaseToken, "Manual provider revocation is required before local workspace data can be removed.");
+      return { claimed: true, completed: false, blocked: true, deferred: false };
+    }
+    if (result !== "lease_lost") {
+      await blockDeletion(database, organizationId, leaseToken, "Workspace state changed unexpectedly; manual review is required.");
+      return { claimed: true, completed: false, blocked: true, deferred: false };
+    }
+    return { claimed: true, completed: false, blocked: false, deferred: false };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Workspace deletion failed.";
+    if (error instanceof PermanentDeletionError || attempts >= 5) {
+      await blockDeletion(database, organizationId, leaseToken, message);
+      return { claimed: true, completed: false, blocked: true, deferred: false };
+    }
+    await deferDeletion(database, organizationId, leaseToken, message);
+    return { claimed: true, completed: false, blocked: false, deferred: true };
+  }
+}
