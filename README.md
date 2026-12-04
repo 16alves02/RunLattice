@@ -151,7 +151,7 @@ docker compose down
 | POST | `/api/ai/workflow-plan` | Generate a reviewable workflow proposal (feature-flagged) |
 | POST | `/api/ai/workflow-plan/test` | Simulate a workflow graph without external side effects |
 | POST | `/api/billing` | Create a Stripe Checkout or Customer Portal session (owner/admin) |
-| POST | `/api/billing/webhook` | Verify and process Stripe subscription events |
+| POST | `/api/billing/webhook` | Verify and process Stripe subscription events |\n| GET | `/api/workspace/deletion?organizationId=...` | Read sanitized workspace deletion progress (owner/requester) |\n| POST | `/api/workspace/deletion` | Request owner-confirmed workspace deletion |\n| POST | `/api/workspace/deletion/confirm` | Attest manual provider credential revocation |\n| POST | `/api/workspace/deletion/retry` | Retry a blocked workspace deletion (owner) |
 
 All workflow and integration endpoints require an authenticated session and verified membership in the active organization. Members can read; owners and admins can make changes and queue runs. The AI planning endpoint requires an owner/admin role and remains disabled unless `AI_ASSISTANT_ENABLED=true`. It applies request-size limits, per-user/per-workspace throttling and monthly workspace usage budgets. The dry-run endpoint simulates graph traversal only and never invokes integration adapters. The public health endpoint checks PostgreSQL connectivity, Redis availability and the worker heartbeat. It does not verify external integrations or guarantee successful workflow execution.
 
