@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getSession, findFirst } = vi.hoisted(() => ({
+const { getSession, findFirst, findOrganization } = vi.hoisted(() => ({
   getSession: vi.fn(),
   findFirst: vi.fn(),
+  findOrganization: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession } } }));
-vi.mock("@/lib/prisma", () => ({ prisma: { member: { findFirst } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { member: { findFirst }, organization: { findUnique: findOrganization } } }));
 
 import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 
@@ -15,6 +16,7 @@ describe("workspace membership authorization", () => {
   beforeEach(() => {
     getSession.mockReset();
     findFirst.mockReset();
+    findOrganization.mockReset().mockResolvedValue({ status: "ACTIVE" });
   });
 
   it("rejects requests without a valid session", async () => {
@@ -66,6 +68,20 @@ describe("workspace membership authorization", () => {
 
     expect(result.context).toEqual({ userId: "user-1", organizationId: "org-1", role: "owner" });
     expect(result.response).toBeUndefined();
+  });
+
+  it("rejects requests for a workspace already marked for deletion", async () => {
+    getSession.mockResolvedValue({
+      user: { id: "user-deleting", twoFactorEnabled: true },
+      session: { activeOrganizationId: "org-deleting" },
+    });
+    findFirst.mockResolvedValue({ organizationId: "org-deleting", role: "owner" });
+    findOrganization.mockResolvedValue({ status: "DELETING" });
+
+    const result = await getRequestWorkspace(new Request("http://localhost/api/workflows"));
+
+    expect(result.response?.status).toBe(409);
+    expect(await result.response?.json()).toMatchObject({ code: "WORKSPACE_DELETING" });
   });
 
   it("uses a verified membership when the session has no active organization", async () => {
