@@ -582,7 +582,11 @@ const scheduleWorker = new Worker<{ workflowId: string }>("workflow-schedules", 
   });
   if (!quota.allowed) {
     console.warn(`[scheduler] skipped scheduled run: ${quota.reason} (${quota.used}/${quota.limit})`);
-    return { skipped: true, reason: quota.reason === "active_workflow_limit"\n      ? "Workflow is outside the active workflow allowance for this plan."\n      : "Workspace monthly run quota reached." };
+    return { skipped: true, reason: quota.reason === "workspace_deleting"
+      ? "Workspace is being deleted; scheduled run was not created."
+      : quota.reason === "active_workflow_limit"
+        ? "Workflow is outside the active workflow allowance for this plan."
+        : "Workspace monthly run quota reached." };
   }
   console.info(`[scheduler] queued scheduled run ${quota.data.id}`);
   return { runId: quota.data.id };
