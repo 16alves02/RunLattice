@@ -184,7 +184,6 @@ async function cancelStripeResources(input: {
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
   stripeCheckoutSessionId: string | null;
-  organizationId: string;
   renewLease: () => Promise<void>;
 }) {
   if (!input.stripeCustomerId && !input.stripeSubscriptionId && !input.stripeCheckoutSessionId) return;
@@ -193,19 +192,24 @@ async function cancelStripeResources(input: {
   if (input.stripeSubscriptionId) subscriptionIds.add(input.stripeSubscriptionId);
   await input.renewLease();
   if (input.stripeCustomerId) {
-    while (true) {
+    let exhaustedOpenSessions = false;
+    for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
       await input.renewLease();
       const page = await stripe.checkout.sessions.list({
         customer: input.stripeCustomerId,
         status: "open",
         limit: 100,
       });
-      if (page.data.length === 0) break;
+      if (page.data.length === 0) {
+        exhaustedOpenSessions = true;
+        break;
+      }
       for (const session of page.data) {
         await input.renewLease();
         await stripe.checkout.sessions.expire(session.id);
       }
     }
+    if (!exhaustedOpenSessions) throw new Error("Too many open Stripe Checkout sessions to reconcile safely.");
   }
   if (input.stripeCheckoutSessionId) {
     await input.renewLease();
@@ -436,7 +440,6 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
       || Date.now() - deletion.stripeReconciledAt.getTime() >= 60_000 || finalReconciliationDue);
     if (stripeReconciliationDue) {
       await cancelStripeResources({
-        organizationId,
         stripeCustomerId: deletion.stripeCustomerId,
         stripeSubscriptionId: deletion.stripeSubscriptionId,
         stripeCheckoutSessionId: deletion.stripeCheckoutSessionId,
