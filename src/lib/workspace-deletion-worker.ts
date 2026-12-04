@@ -230,8 +230,11 @@ async function cancelStripeResources(input: {
   if (input.stripeCheckoutSessionId) {
     await input.renewLease();
     const session = await stripe.checkout.sessions.retrieve(input.stripeCheckoutSessionId);
-    const sessionOrganizationId = session.metadata?.organizationId ?? session.client_reference_id;
-    if (sessionOrganizationId !== input.organizationId) {
+    const sessionOrganizationId = session.metadata?.organizationId;
+    const sessionClientReferenceId = session.client_reference_id;
+    if ((!sessionOrganizationId && !sessionClientReferenceId)
+      || (sessionOrganizationId && sessionOrganizationId !== input.organizationId)
+      || (sessionClientReferenceId && sessionClientReferenceId !== input.organizationId)) {
       throw new PermanentDeletionError("Stripe checkout session does not match the retained workspace identity.");
     }
     const sessionCustomerId = typeof session.customer === "string" ? session.customer : session.customer?.id ?? null;
