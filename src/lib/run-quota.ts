@@ -9,7 +9,7 @@ type RunQuotaResult<T> =
       allowed: false;
       used: number;
       limit: number;
-      reason: "monthly_runs" | "active_workflow_limit";
+      reason: "monthly_runs" | "active_workflow_limit" | "workspace_deleting";
       workflowUsed?: number;
       workflowLimit?: number;
     };
@@ -47,7 +47,7 @@ export async function createQuotaBoundWorkflowRun<T>(input: {
       select: { status: true },
     });
     if (!workspace || workspace.status !== "ACTIVE") {
-      return { allowed: false as const, used: 0, limit: 0, reason: "monthly_runs" as const };
+      return { allowed: false as const, used: 0, limit: 0, reason: "workspace_deleting" as const };
     }
 
     // Resolve the clock only after acquiring the lock: a request waiting across
