@@ -869,7 +869,6 @@ Safety limits and unresolved validation:
 - The deletion worker has not been run against Stripe test mode or real Google/Slack/Discord test grants. It must be tested with provider-owned test accounts before production use.
 - The owner confirmation endpoint trusts the owner's explicit attestation for user-owned API keys; it cannot independently verify revocation at arbitrary providers.
 - Discord webhook removal now revokes the remote webhook before deleting the local connection. Existing connections removed before this fix may already have lost the local webhook URL and still require manual review.
-- The deletion lifecycle currently exposes owner-only API endpoints; a user-facing workspace settings/danger-zone interface and progress polling UI are not implemented yet.
 - Account deletion is a separate lifecycle and is not implemented by this workspace deletion saga.
 - The migration is additive and has not been applied to any database. Prisma generation/validation, Postgres migration replay, unit/integration tests and production preflight remain mandatory.
 
@@ -886,10 +885,10 @@ Safety limits and unresolved validation:
 - Added Stripe ownership checks before cancellation: customer metadata must match the retained workspace, checkout session metadata/client reference must match, and subscriptions must belong to the verified customer (or carry matching workspace metadata when no customer mapping exists). Open Checkout session pagination is bounded; expiry races are re-read and treated as terminal only when confirmed.
 - Added durable schedule-removal tracking. Scheduled repeatable jobs are removed when deletion starts and again at the end of the billing grace period, covering a schedule sync that was already in flight.
 - Workspace data is purged in bounded transactions: workflow runs (with their step/outbox/continuation cascades), webhook deliveries, then workflow definitions. Finalization verifies that no workflow/run/webhook rows remain before deleting the Organization. This avoids orphaned Workflow rows because the Organization relation uses SET NULL and avoids one unbounded cascade transaction.
-- Added progress counts for remaining runs, workflows, webhook deliveries and AI reservations to the sanitized deletion status endpoint.
+- Added progress counts for remaining runs, workflows, webhook deliveries and AI reservations to the sanitized deletion status endpoint. Added an owner-facing Workspace settings panel with typed DELETE confirmation, progress polling, manual credential attestation and retry controls.
 - Added RLS checks for the WorkspaceDeletion and WorkflowRunContinuation internal tables, plus delayed-Stripe-webhook, checkout-reservation, run-admission and batched-purge regression tests.
 - Changed `worker:start` so worker restarts never run migrations implicitly. `db:release` is the explicit one-off command and now validates the Prisma schema before baseline/deploy.
 
 Validation status: tests, typecheck, lint, Prisma validation, migration replay and build have **not** been executed because this session has no local repository checkout or isolated disposable PostgreSQL/Redis environment. No migrations were applied; no Stripe or OAuth provider API calls were made; no deployment, GitHub Actions, Railway/Supabase changes or main-branch changes were made.
 
-Remaining launch blockers include the missing user-facing deletion/progress UI, separate account-deletion lifecycle, Stripe Customer/PII retention policy, tombstone retention/anonymization policy, provider test-account verification, staging migration replay, Stripe test-mode end-to-end testing, and the full automated test/typecheck/lint/build preflight.
+Remaining launch blockers include the separate account-deletion lifecycle, Stripe Customer/PII retention policy, tombstone retention/anonymization policy, provider test-account verification, staging migration replay, Stripe test-mode end-to-end testing, and the full automated test/typecheck/lint/build preflight.
