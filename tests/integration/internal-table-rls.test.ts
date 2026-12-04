@@ -25,6 +25,8 @@ describe("internal execution and deletion table RLS", () => {
       authenticatedExists: boolean;
       anonCanRead: boolean | null;
       authenticatedCanRead: boolean | null;
+      anonCanReadContinuation: boolean | null;
+      authenticatedCanReadContinuation: boolean | null;
     }>>`
       SELECT
         EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') AS "anonExists",
@@ -32,11 +34,17 @@ describe("internal execution and deletion table RLS", () => {
         CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
           THEN has_table_privilege('anon', 'public.WorkspaceDeletion', 'SELECT') ELSE NULL END AS "anonCanRead",
         CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated')
-          THEN has_table_privilege('authenticated', 'public.WorkspaceDeletion', 'SELECT') ELSE NULL END AS "authenticatedCanRead"
+          THEN has_table_privilege('authenticated', 'public.WorkspaceDeletion', 'SELECT') ELSE NULL END AS "authenticatedCanRead",
+        CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
+          THEN has_table_privilege('anon', 'public.WorkflowRunContinuation', 'SELECT') ELSE NULL END AS "anonCanReadContinuation",
+        CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated')
+          THEN has_table_privilege('authenticated', 'public.WorkflowRunContinuation', 'SELECT') ELSE NULL END AS "authenticatedCanReadContinuation"
     `;
 
     expect(rows).toHaveLength(1);
     if (rows[0].anonExists) expect(rows[0].anonCanRead).toBe(false);
     if (rows[0].authenticatedExists) expect(rows[0].authenticatedCanRead).toBe(false);
+    if (rows[0].anonExists) expect(rows[0].anonCanReadContinuation).toBe(false);
+    if (rows[0].authenticatedExists) expect(rows[0].authenticatedCanReadContinuation).toBe(false);
   });
 });
