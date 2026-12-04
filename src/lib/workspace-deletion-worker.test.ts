@@ -55,7 +55,7 @@ describe("workspace deletion worker", () => {
 
     expect(result).toEqual({ claimed: true, completed: true, blocked: false, deferred: false });
     expect(transaction.organization.delete).toHaveBeenCalledWith({ where: { id: "workspace-1" } });
-    expect(transaction.workflow.deleteMany).toHaveBeenCalledWith({ where: { organizationId: "workspace-1" } });
+    expect(transaction.workflow.count).toHaveBeenCalledWith({ where: { organizationId: "workspace-1" } });
     expect(transaction.workspaceDeletion.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId: "workspace-1", leaseToken: "lease-1", status: "PROCESSING" },
       data: expect.objectContaining({ status: "COMPLETED", providerRevocationInventory: [] }),
