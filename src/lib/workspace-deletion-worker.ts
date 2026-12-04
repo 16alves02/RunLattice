@@ -339,7 +339,8 @@ async function finalizeDeletion(database: PrismaClient, organizationId: string, 
     const activeRuns = await transaction.workflowRun.count({
       where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } },
     });
-    if (activeRuns > 0) return "active_runs" as const;
+    const activeAIReservations = await transaction.aiUsageEvent.count({ where: { organizationId, status: "RESERVED" } });
+    if (activeRuns > 0 || activeAIReservations > 0) return "active_runs" as const;
 
     const organization = await transaction.organization.findUnique({
       where: { id: organizationId },
@@ -371,10 +372,16 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
 
   const { organizationId, leaseToken, attempts } = deletion;
   try {
-    const activeRuns = await database.workflowRun.count({
-      where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } },
+    const staleReservationCutoff = new Date(Date.now() - 5 * 60_000);
+    await database.aiUsageEvent.updateMany({
+      where: { organizationId, status: "RESERVED", createdAt: { lt: staleReservationCutoff } },
+      data: { status: "FAILED" },
     });
-    if (activeRuns > 0) {
+    const [activeRuns, activeAIReservations] = await Promise.all([
+      database.workflowRun.count({ where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } } }),
+      database.aiUsageEvent.count({ where: { organizationId, status: "RESERVED" } }),
+    ]);
+    if (activeRuns > 0 || activeAIReservations > 0) {
       await deferDeletion(database, organizationId, leaseToken, "Waiting for already-running workflow executions to finish.");
       return { claimed: true, completed: false, blocked: false, deferred: true };
     }
