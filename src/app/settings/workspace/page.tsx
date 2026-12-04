@@ -36,6 +36,7 @@ export default async function WorkspaceSettingsPage({
   const panel = <WorkspaceDeletionPanel
     organizationId={organizationId}
     isOwner={isOwner}
+    canRequestDeletion={isOwner && organizationId === session.session.activeOrganizationId}
     organizationStatus={organization?.status ?? null}
   />;
 
