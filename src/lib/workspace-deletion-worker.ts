@@ -432,7 +432,7 @@ async function deleteWorkspaceRunBatch(database: PrismaClient, organizationId: s
   });
   if (batch.length === 0) return 0;
   return database.$transaction(async (transaction) => {
-    await transaction.$queryRaw\`SELECT pg_advisory_xact_lock(hashtextextended(\${organizationId}, 0))\`;
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
     const deletion = await transaction.workspaceDeletion.findUnique({ where: { organizationId }, select: { status: true, leaseToken: true } });
     if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) return null;
     const activeRuns = await transaction.workflowRun.count({ where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } } });
@@ -455,7 +455,7 @@ async function deleteWorkspaceWebhookBatch(database: PrismaClient, organizationI
   });
   if (batch.length === 0) return 0;
   return database.$transaction(async (transaction) => {
-    await transaction.$queryRaw\`SELECT pg_advisory_xact_lock(hashtextextended(\${organizationId}, 0))\`;
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
     const deletion = await transaction.workspaceDeletion.findUnique({ where: { organizationId }, select: { status: true, leaseToken: true } });
     if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) return null;
     const activeRuns = await transaction.workflowRun.count({ where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } } });
@@ -478,7 +478,7 @@ async function deleteWorkspaceWorkflowBatch(database: PrismaClient, organization
   });
   if (batch.length === 0) return 0;
   return database.$transaction(async (transaction) => {
-    await transaction.$queryRaw\`SELECT pg_advisory_xact_lock(hashtextextended(\${organizationId}, 0))\`;
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
     const deletion = await transaction.workspaceDeletion.findUnique({ where: { organizationId }, select: { status: true, leaseToken: true } });
     if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) return null;
     const activeRuns = await transaction.workflowRun.count({ where: { workflow: { organizationId }, status: { in: ["QUEUED", "RUNNING"] } } });
