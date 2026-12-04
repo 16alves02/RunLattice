@@ -56,6 +56,7 @@ export function WorkspaceDeletionPanel({
   }, [organizationId]);
 
   useEffect(() => {
+    if (deletion?.status === "COMPLETED") return;
     let active = true;
     const poll = async () => {
       try {
@@ -70,7 +71,7 @@ export function WorkspaceDeletionPanel({
       active = false;
       window.clearInterval(interval);
     };
-  }, [refresh]);
+  }, [refresh, deletion?.status]);
 
   async function post(path: string, payload: Record<string, string>) {
     const response = await fetch(path, {
