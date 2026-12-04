@@ -46,7 +46,11 @@ export async function POST(request: Request) {
       parsed.data.apiKey,
       `${access.context.organizationId}:ai-provider:${parsed.data.provider}`,
     );
-    const credential = await prisma.aIProviderCredential.upsert({
+    const result = await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+      const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+      if (!workspace || workspace.status !== "ACTIVE") return { unavailable: true as const };
+      const credential = await transaction.aIProviderCredential.upsert({
       where: {
         organizationId_provider: {
           organizationId: access.context.organizationId,
@@ -61,8 +65,11 @@ export async function POST(request: Request) {
       },
       update: { model: parsed.data.model, secretCiphertext },
       select: { provider: true, model: true, updatedAt: true },
+      });
+      return { unavailable: false as const, credential };
     });
-    return NextResponse.json({ data: credential }, { status: 200 });
+    if (result.unavailable) return NextResponse.json({ error: "This workspace is being deleted and cannot accept changes.", code: "WORKSPACE_DELETING" }, { status: 409 });
+    return NextResponse.json({ data: result.credential }, { status: 200 });
   } catch (error) {
     console.error("Unable to save workspace AI credentials:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "The AI provider key could not be stored securely." }, { status: 503 });
@@ -81,11 +88,18 @@ export async function DELETE(request: Request) {
   const parsed = z.object({ provider: providerSchema }).safeParse(bodyResult.value);
   if (!parsed.success) return NextResponse.json({ error: "Select a supported AI provider." }, { status: 400 });
 
-  await prisma.aIProviderCredential.deleteMany({
-    where: {
-      organizationId: access.context.organizationId,
-      provider: parsed.data.provider,
-    },
+  const result = await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+    const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+    if (!workspace || workspace.status !== "ACTIVE") return false;
+    await transaction.aIProviderCredential.deleteMany({
+      where: {
+        organizationId: access.context.organizationId,
+        provider: parsed.data.provider,
+      },
+    });
+    return true;
   });
+  if (!result) return NextResponse.json({ error: "This workspace is being deleted and cannot accept changes.", code: "WORKSPACE_DELETING" }, { status: 409 });
   return NextResponse.json({ success: true });
 }
