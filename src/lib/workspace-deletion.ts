@@ -132,6 +132,7 @@ export async function requestWorkspaceDeletion(input: {
         stripeCustomerId: customer?.stripeCustomerId ?? subscription?.stripeCustomerId ?? null,
         stripeSubscriptionId: subscription?.stripeSubscriptionId ?? null,
         stripeCheckoutSessionId: customer?.checkoutSessionId ?? null,
+        portalSessionRequestedAt: customer?.portalSessionRequestedAt ?? null,
         providerRevocationInventory: inventory as unknown as Prisma.InputJsonValue,
         attempts: 0,
         nextAttemptAt: now,
