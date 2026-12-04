@@ -22,6 +22,7 @@ function makePayload(id: string) {
 
 describe("Stripe webhook verification and idempotency", () => {
   const eventIds: string[] = [];
+  const deletionIds: string[] = [];
 
   beforeEach(() => {
     process.env.STRIPE_SECRET_KEY = "sk_test_runlattice_integration_key";
@@ -32,6 +33,10 @@ describe("Stripe webhook verification and idempotency", () => {
     if (eventIds.length) {
       await prisma.stripeEvent.deleteMany({ where: { id: { in: eventIds } } });
       eventIds.length = 0;
+    }
+    if (deletionIds.length) {
+      await prisma.workspaceDeletion.deleteMany({ where: { organizationId: { in: deletionIds } } });
+      deletionIds.length = 0;
     }
   });
 
@@ -85,6 +90,55 @@ describe("Stripe webhook verification and idempotency", () => {
     expect(stored?.processedAt).toBeInstanceOf(Date);
     expect(stored?.processingToken).toBeNull();
     expect(stored?.processingUntil).toBeNull();
+  });
+
+  it("acknowledges delayed checkout webhooks for a deleted workspace without relinking the event", async () => {
+    const eventId = "evt_deleted_workspace_" + randomUUID();
+    const organizationId = "org_deleted_" + randomUUID();
+    const stripeCustomerId = "cus_deleted_" + randomUUID();
+    const stripeSubscriptionId = "sub_deleted_" + randomUUID();
+    eventIds.push(eventId);
+    deletionIds.push(organizationId);
+    await prisma.workspaceDeletion.create({
+      data: {
+        organizationId,
+        status: "COMPLETED",
+        stripeCustomerId,
+        stripeSubscriptionId,
+        providerRevocationInventory: [],
+      },
+    });
+    const payload = JSON.stringify({
+      id: eventId,
+      object: "event",
+      api_version: "2026-10-29",
+      created: Math.floor(Date.now() / 1000),
+      data: { object: {
+        id: "cs_deleted_" + randomUUID(),
+        object: "checkout.session",
+        customer: stripeCustomerId,
+        subscription: stripeSubscriptionId,
+        metadata: { organizationId },
+        client_reference_id: organizationId,
+      } },
+      livemode: false,
+      pending_webhooks: 1,
+      request: { id: null, idempotency_key: null },
+      type: "checkout.session.completed",
+    });
+    const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: process.env.STRIPE_WEBHOOK_SECRET! });
+
+    const response = await POST(new Request("http://localhost/api/billing/webhook", {
+      method: "POST",
+      headers: { "stripe-signature": signature },
+      body: payload,
+    }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ received: true });
+    const stored = await prisma.stripeEvent.findUnique({ where: { id: eventId } });
+    expect(stored?.processedAt).toBeInstanceOf(Date);
+    expect(stored?.organizationId).toBeNull();
   });
 
   it("rejects a request with an invalid signature", async () => {
