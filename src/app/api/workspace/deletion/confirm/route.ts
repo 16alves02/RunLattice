@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { attestManualCredentialRevocation } from "@/lib/workspace-deletion";
 import { readBoundedJsonRequest } from "@/lib/read-bounded-body";
 
 export async function POST(request: Request) {
@@ -47,21 +47,14 @@ export async function POST(request: Request) {
       if (!deletion || deletion.status !== "BLOCKED" || !Array.isArray(deletion.providerRevocationInventory)) {
         return { accepted: false as const, reason: "not_blocked" as const };
       }
-      const inventory = deletion.providerRevocationInventory.map((item) => {
-        if (!item || typeof item !== "object" || Array.isArray(item)) return item;
-        const record = item as unknown as Record<string, Prisma.JsonValue>;
-        if (record.connectionId !== input.connectionId || record.status !== "MANUAL_REQUIRED") return item;
-        return { ...record, status: "REVOKED" };
-      });
-      const matched = inventory.some((item) => item && typeof item === "object" && !Array.isArray(item)
-        && "connectionId" in item && item.connectionId === input.connectionId && "status" in item && item.status === "REVOKED");
-      if (!matched) return { accepted: false as const, reason: "credential_not_found" as const };
+      const attestation = attestManualCredentialRevocation(deletion.providerRevocationInventory, input.connectionId as string);
+      if (!attestation.matched) return { accepted: false as const, reason: "credential_not_found" as const };
 
       await transaction.workspaceDeletion.update({
         where: { organizationId: input.organizationId as string },
         data: {
           status: "REQUESTED",
-          providerRevocationInventory: inventory as unknown as Prisma.InputJsonValue,
+          providerRevocationInventory: attestation.inventory,
           attempts: 0,
           stripeReconciledAt: null,
           nextAttemptAt: new Date(),
