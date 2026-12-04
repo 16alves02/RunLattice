@@ -1,7 +1,50 @@
 import { NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 import { requestWorkspaceDeletion } from "@/lib/workspace-deletion";
 import { readBoundedJsonRequest } from "@/lib/read-bounded-body";
+
+export async function GET(request: Request) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  if (!session.user.twoFactorEnabled) return NextResponse.json({ error: "Two-factor authentication setup is required." }, { status: 403 });
+  const organizationId = session.session.activeOrganizationId;
+  if (!organizationId) return NextResponse.json({ error: "Select the workspace whose deletion status you want to inspect." }, { status: 400 });
+
+  try {
+    const [membership, deletion] = await Promise.all([
+      prisma.member.findFirst({ where: { organizationId, userId: session.user.id }, select: { role: true } }),
+      prisma.workspaceDeletion.findUnique({
+        where: { organizationId },
+        select: { requestedByUserId: true, status: true, requestedAt: true, completedAt: true, lastError: true, providerRevocationInventory: true },
+      }),
+    ]);
+    const owner = Boolean(membership?.role.split(",").some((role) => role.trim() === "owner"));
+    if (!deletion || (!owner && deletion.requestedByUserId !== session.user.id)) {
+      return NextResponse.json({ error: "Workspace deletion status not found." }, { status: 404 });
+    }
+    const inventory = Array.isArray(deletion.providerRevocationInventory)
+      ? deletion.providerRevocationInventory.flatMap((item) => {
+          if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+          const entry = item as Record<string, unknown>;
+          if (typeof entry.connectionId !== "string" || typeof entry.provider !== "string"
+            || typeof entry.name !== "string" || typeof entry.status !== "string") return [];
+          return [{ connectionId: entry.connectionId, provider: entry.provider, name: entry.name, status: entry.status }];
+        })
+      : [];
+    return NextResponse.json({
+      status: deletion.status,
+      requestedAt: deletion.requestedAt,
+      completedAt: deletion.completedAt,
+      lastError: deletion.lastError,
+      credentials: inventory,
+    });
+  } catch (error) {
+    console.error("[workspace-deletion] Status lookup failed:", error instanceof Error ? error.message : "Unknown error");
+    return NextResponse.json({ error: "Workspace deletion status is temporarily unavailable." }, { status: 503 });
+  }
+}
 
 export async function POST(request: Request) {
   const access = await getRequestWorkspace(request);
