@@ -190,16 +190,18 @@ async function cancelStripeResources(input: {
   if (!input.stripeCustomerId && !input.stripeSubscriptionId && !input.stripeCheckoutSessionId) return;
   const stripe = getStripe();
   const subscriptionIds = new Set<string>();
+  let stripeCustomerDeleted = false;
   if (input.stripeCustomerId) {
     await input.renewLease();
     const customer = await stripe.customers.retrieve(input.stripeCustomerId);
-    if (!("deleted" in customer) && customer.metadata.organizationId !== input.organizationId) {
+    stripeCustomerDeleted = "deleted" in customer && customer.deleted === true;
+    if (!stripeCustomerDeleted && customer.metadata.organizationId !== input.organizationId) {
       throw new PermanentDeletionError("Stripe customer does not match the retained workspace identity.");
     }
   }
   if (input.stripeSubscriptionId) subscriptionIds.add(input.stripeSubscriptionId);
   await input.renewLease();
-  if (input.stripeCustomerId) {
+  if (input.stripeCustomerId && !stripeCustomerDeleted) {
     let exhaustedOpenSessions = false;
     for (let pageNumber = 0; pageNumber <= 20; pageNumber += 1) {
       await input.renewLease();
@@ -259,7 +261,7 @@ async function cancelStripeResources(input: {
     }
   }
   // The customer may have completed checkout after the deletion request took its snapshot.
-  if (input.stripeCustomerId) {
+  if (input.stripeCustomerId && !stripeCustomerDeleted) {
     let startingAfter: string | undefined;
     while (true) {
       await input.renewLease();
