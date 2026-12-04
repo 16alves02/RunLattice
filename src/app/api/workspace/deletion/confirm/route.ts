@@ -43,7 +43,7 @@ export async function POST(request: Request) {
       const inventory = deletion.providerRevocationInventory.map((item) => {
         if (!item || typeof item !== "object" || Array.isArray(item)) return item;
         const record = item as Record<string, Prisma.JsonValue>;
-        if (record.connectionId !== input.connectionId || record.status !== "MANUAL_REQUIRED") return item;
+        if (record.connectionId !== input.connectionId || record.status !== "MANUAL_REQUIRED" && record.status !== "PENDING") return item;
         return { ...record, status: "REVOKED" };
       });
       const matched = inventory.some((item) => item && typeof item === "object" && !Array.isArray(item)
