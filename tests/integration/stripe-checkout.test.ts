@@ -189,6 +189,23 @@ describe("Stripe checkout reservation and idempotency", () => {
     expect(secondKey).toBeTruthy();
     expect(secondKey).not.toBe(firstKey);
   });
+  it("rejects checkout and portal when workspace deletion has started", async () => {
+    await prisma.organization.update({ where: { id: organizationId }, data: { status: "DELETING", deletionRequestedAt: new Date() } });
+
+    const checkout = await POST(makeRequest("pro"));
+    const portal = await POST(new Request("http://localhost/api/billing", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "portal" }),
+    }));
+
+    expect(checkout.status).toBe(409);
+    expect(portal.status).toBe(409);
+    expect(mocks.stripe.customers.create).not.toHaveBeenCalled();
+    expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+  });
+
   it("rejects billing requests when the workspace session is missing", async () => {
     mocks.getRequestWorkspace.mockResolvedValue({
       response: new Response(JSON.stringify({ error: "Authentication required." }), { status: 401 }),
