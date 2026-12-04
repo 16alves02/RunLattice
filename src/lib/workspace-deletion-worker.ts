@@ -184,11 +184,19 @@ async function cancelStripeResources(input: {
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
   stripeCheckoutSessionId: string | null;
+  organizationId: string;
   renewLease: () => Promise<void>;
 }) {
   if (!input.stripeCustomerId && !input.stripeSubscriptionId && !input.stripeCheckoutSessionId) return;
   const stripe = getStripe();
   const subscriptionIds = new Set<string>();
+  if (input.stripeCustomerId) {
+    await input.renewLease();
+    const customer = await stripe.customers.retrieve(input.stripeCustomerId);
+    if (!("deleted" in customer) && customer.metadata.organizationId !== input.organizationId) {
+      throw new PermanentDeletionError("Stripe customer does not match the retained workspace identity.");
+    }
+  }
   if (input.stripeSubscriptionId) subscriptionIds.add(input.stripeSubscriptionId);
   await input.renewLease();
   if (input.stripeCustomerId) {
@@ -214,6 +222,10 @@ async function cancelStripeResources(input: {
   if (input.stripeCheckoutSessionId) {
     await input.renewLease();
     const session = await stripe.checkout.sessions.retrieve(input.stripeCheckoutSessionId);
+    const sessionOrganizationId = session.metadata?.organizationId ?? session.client_reference_id;
+    if (sessionOrganizationId !== input.organizationId) {
+      throw new PermanentDeletionError("Stripe checkout session does not match the retained workspace identity.");
+    }
     const sessionCustomerId = typeof session.customer === "string" ? session.customer : session.customer?.id ?? null;
     if (input.stripeCustomerId && sessionCustomerId !== input.stripeCustomerId) {
       throw new PermanentDeletionError("Stripe checkout session does not match the retained workspace customer.");
@@ -246,6 +258,9 @@ async function cancelStripeResources(input: {
     await input.renewLease();
     const subscription = await stripe.subscriptions.retrieve(subscriptionId);
     const subscriptionCustomerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
+    if (subscription.metadata.organizationId !== input.organizationId) {
+      throw new PermanentDeletionError("Stripe subscription does not match the retained workspace identity.");
+    }
     if (input.stripeCustomerId && subscriptionCustomerId !== input.stripeCustomerId) {
       throw new PermanentDeletionError("Stripe subscription does not match the retained workspace customer.");
     }
@@ -440,6 +455,7 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
       || Date.now() - deletion.stripeReconciledAt.getTime() >= 60_000 || finalReconciliationDue);
     if (stripeReconciliationDue) {
       await cancelStripeResources({
+        organizationId,
         stripeCustomerId: deletion.stripeCustomerId,
         stripeSubscriptionId: deletion.stripeSubscriptionId,
         stripeCheckoutSessionId: deletion.stripeCheckoutSessionId,
