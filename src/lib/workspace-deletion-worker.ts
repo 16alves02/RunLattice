@@ -133,6 +133,14 @@ async function claimDeletion(database: PrismaClient, now: Date) {
   });
 }
 
+async function renewDeletionLease(database: PrismaClient, organizationId: string, leaseToken: string) {
+  const renewed = await database.workspaceDeletion.updateMany({
+    where: { organizationId, leaseToken, status: "PROCESSING" },
+    data: { leaseExpiresAt: new Date(Date.now() + 120_000) },
+  });
+  if (renewed.count !== 1) throw new Error("Workspace deletion lease was lost.");
+}
+
 async function deferDeletion(database: PrismaClient, organizationId: string, leaseToken: string, message: string) {
   await database.workspaceDeletion.updateMany({
     where: { organizationId, leaseToken, status: "PROCESSING" },
@@ -163,12 +171,15 @@ async function cancelStripeResources(input: {
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
   stripeCheckoutSessionId: string | null;
+  renewLease: () => Promise<void>;
 }) {
   if (!input.stripeCustomerId && !input.stripeSubscriptionId && !input.stripeCheckoutSessionId) return;
   const stripe = getStripe();
   const subscriptionIds = new Set<string>();
   if (input.stripeSubscriptionId) subscriptionIds.add(input.stripeSubscriptionId);
+  await input.renewLease();
   if (input.stripeCheckoutSessionId) {
+    await input.renewLease();
     const session = await stripe.checkout.sessions.retrieve(input.stripeCheckoutSessionId);
     const sessionCustomerId = typeof session.customer === "string" ? session.customer : session.customer?.id ?? null;
     if (input.stripeCustomerId && sessionCustomerId !== input.stripeCustomerId) {
@@ -186,6 +197,7 @@ async function cancelStripeResources(input: {
   if (input.stripeCustomerId) {
     let startingAfter: string | undefined;
     while (true) {
+      await input.renewLease();
       const page = await stripe.subscriptions.list({
         customer: input.stripeCustomerId,
         status: "all",
@@ -198,6 +210,7 @@ async function cancelStripeResources(input: {
     }
   }
   for (const subscriptionId of subscriptionIds) {
+    await input.renewLease();
     const subscription = await stripe.subscriptions.retrieve(subscriptionId);
     const subscriptionCustomerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
     if (input.stripeCustomerId && subscriptionCustomerId !== input.stripeCustomerId) {
@@ -318,7 +331,7 @@ async function processInventoryEntry(
 
     const saved = await transaction.workspaceDeletion.updateMany({
       where: { organizationId, leaseToken, status: "PROCESSING" },
-      data: { providerRevocationInventory: inventory as unknown as Prisma.InputJsonValue },
+      data: { providerRevocationInventory: inventory as unknown as Prisma.InputJsonValue, leaseExpiresAt: new Date(Date.now() + 120_000) },
     });
     if (saved.count !== 1) throw new Error("Workspace deletion inventory lease was lost.");
   }, { maxWait: 10_000, timeout: 25_000 });
@@ -390,11 +403,13 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
       stripeCustomerId: deletion.stripeCustomerId,
       stripeSubscriptionId: deletion.stripeSubscriptionId,
       stripeCheckoutSessionId: deletion.stripeCheckoutSessionId,
+      renewLease: () => renewDeletionLease(database, organizationId, leaseToken),
     });
 
     let inventory = parseInventory(deletion.providerRevocationInventory);
     for (const entry of inventory) {
       if (entry.status !== "PENDING") continue;
+      await renewDeletionLease(database, organizationId, leaseToken);
       await processInventoryEntry(database, organizationId, leaseToken, inventory, entry);
       const latest = await database.workspaceDeletion.findUnique({
         where: { organizationId },
