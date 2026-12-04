@@ -55,6 +55,8 @@ export async function POST(request: Request) {
         data: {
           status: "REQUESTED",
           providerRevocationInventory: inventory as Prisma.InputJsonValue,
+          attempts: 0,
+          stripeReconciledAt: null,
           nextAttemptAt: new Date(),
           leaseToken: null,
           leaseExpiresAt: null,
