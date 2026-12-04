@@ -132,7 +132,7 @@ describe("workspace AI usage accounting", () => {
       provider: "openai",
       model: "test-model",
     });
-    expect(reservation.billingSource).toBe("byok");
+    expect(reservation?.billingSource).toBe("byok");
     expect(transaction.aiUsageEvent.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ billingSource: "byok", reservedTokens: 0 }),
     }));
