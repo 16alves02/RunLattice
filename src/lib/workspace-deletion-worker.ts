@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { decryptSecret } from "@/lib/secrets";
 import { getStripe } from "@/lib/stripe";
+import { syncWorkflowSchedule } from "@/lib/schedule";
 
 type InventoryStatus = "PENDING" | "REVOKED" | "MANUAL_REQUIRED";
 type InventoryEntry = {
@@ -126,7 +127,7 @@ async function claimDeletion(database: PrismaClient, now: Date) {
     if (updated.count !== 1) return null;
     const deletion = await transaction.workspaceDeletion.findUnique({
       where: { organizationId: row.organizationId },
-      select: { organizationId: true, requestedAt: true, attempts: true, stripeCustomerId: true, stripeSubscriptionId: true, stripeCheckoutSessionId: true, stripeReconciledAt: true, providerRevocationInventory: true },
+      select: { organizationId: true, requestedAt: true, attempts: true, stripeCustomerId: true, stripeSubscriptionId: true, stripeCheckoutSessionId: true, stripeReconciledAt: true, schedulesRemovedAt: true, providerRevocationInventory: true },
     });
     return deletion ? { ...deletion, leaseToken: token } : null;
   });
@@ -407,6 +408,21 @@ async function processInventoryEntry(
   }, { maxWait: 10_000, timeout: 25_000 });
 }
 
+async function removeWorkspaceSchedules(database: PrismaClient, organizationId: string) {
+  const workflows = await database.workflow.findMany({
+    where: { organizationId, triggerType: "SCHEDULE" },
+    select: { id: true },
+  });
+  for (const workflow of workflows) {
+    await syncWorkflowSchedule({
+      workflowId: workflow.id,
+      status: "PAUSED",
+      triggerType: "SCHEDULE",
+      definition: { nodes: [], edges: [] },
+    });
+  }
+}
+
 async function finalizeDeletion(database: PrismaClient, organizationId: string, leaseToken: string) {
   return database.$transaction(async (transaction) => {
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
@@ -432,7 +448,11 @@ async function finalizeDeletion(database: PrismaClient, organizationId: string, 
       select: { status: true },
     });
     if (organization && organization.status !== "DELETING") return "workspace_state_changed" as const;
-    if (organization) await transaction.organization.delete({ where: { id: organizationId } });
+    if (organization) {
+      // Organization.workflow uses SET NULL, so delete workflow data explicitly.
+      await transaction.workflow.deleteMany({ where: { organizationId } });
+      await transaction.organization.delete({ where: { id: organizationId } });
+    }
 
     const completed = await transaction.workspaceDeletion.updateMany({
       where: { organizationId, leaseToken, status: "PROCESSING" },
@@ -469,6 +489,16 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
     if (activeRuns > 0 || activeAIReservations > 0) {
       await deferDeletion(database, organizationId, leaseToken, "Waiting for already-running workflow executions to finish.");
       return { claimed: true, completed: false, blocked: false, deferred: true };
+    }
+
+    const finalScheduleRemovalDue = Date.now() >= deletion.requestedAt.getTime() + 10 * 60_000;
+    if (!deletion.schedulesRemovedAt || finalScheduleRemovalDue) {
+      await removeWorkspaceSchedules(database, organizationId);
+      const schedulesRemoved = await database.workspaceDeletion.updateMany({
+        where: { organizationId, leaseToken, status: "PROCESSING" },
+        data: { schedulesRemovedAt: new Date(), leaseExpiresAt: new Date(Date.now() + 120_000) },
+      });
+      if (schedulesRemoved.count !== 1) throw new Error("Workspace deletion lease was lost after schedule removal.");
     }
 
     const finalReconciliationDue = Date.now() >= deletion.requestedAt.getTime() + 10 * 60_000;
