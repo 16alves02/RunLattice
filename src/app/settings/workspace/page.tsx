@@ -40,7 +40,7 @@ export default async function WorkspaceSettingsPage({
     organizationStatus={organization?.status ?? null}
   />;
 
-  if (membership) {
+  if (membership && organizationId === session.session.activeOrganizationId) {
     return <AppShell active="Workspace settings">
       <div className="page">
         <div className="page-heading">
