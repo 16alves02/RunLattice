@@ -519,7 +519,11 @@ async function finalizeDeletion(database: PrismaClient, organizationId: string, 
       transaction.webhookDelivery.count({ where: { workflow: { organizationId } } }),
     ]);
     if (remainingWorkflows > 0 || remainingRuns > 0 || remainingWebhookDeliveries > 0) return "workspace_data_remaining" as const;
-    if (Date.now() < deletion.requestedAt.getTime() + 10 * 60_000) return "grace_period" as const;
+    const billingGraceEndsAt = Math.max(
+      deletion.requestedAt.getTime() + 10 * 60_000,
+      (deletion.portalSessionRequestedAt?.getTime() ?? 0) + 6 * 60_000,
+    );
+    if (Date.now() < billingGraceEndsAt) return "grace_period" as const;
 
     const organization = await transaction.organization.findUnique({
       where: { id: organizationId },
