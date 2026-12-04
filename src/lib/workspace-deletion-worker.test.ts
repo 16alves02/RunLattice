@@ -1,0 +1,96 @@
+import { describe, expect, it, vi } from "vitest";
+import { processWorkspaceDeletionBatch } from "@/lib/workspace-deletion-worker";
+
+function createDatabase(input: {
+  inventory?: unknown[];
+  activeRuns?: number;
+  activeAIReservations?: number;
+} = {}) {
+  const deletion = {
+    organizationId: "workspace-1",
+    attempts: 1,
+    stripeCustomerId: null,
+    stripeSubscriptionId: null,
+    stripeCheckoutSessionId: null,
+    providerRevocationInventory: input.inventory ?? [],
+    leaseToken: "lease-1",
+  };
+  const queryRaw = vi.fn().mockResolvedValue([{ organizationId: "workspace-1" }]);
+  const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+  const findUnique = vi.fn().mockResolvedValue(deletion);
+  const transaction = {
+    $queryRaw: queryRaw,
+    workspaceDeletion: { updateMany, findUnique },
+    workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0) },
+    aiUsageEvent: { count: vi.fn().mockResolvedValue(input.activeAIReservations ?? 0) },
+    organization: {
+      findUnique: vi.fn().mockResolvedValue({ status: "DELETING" }),
+      delete: vi.fn().mockResolvedValue({ id: "workspace-1" }),
+    },
+  };
+  const database = {
+    $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
+    workspaceDeletion: { updateMany },
+    workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0) },
+    aiUsageEvent: {
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      count: vi.fn().mockResolvedValue(input.activeAIReservations ?? 0),
+    },
+  };
+  return { database, transaction };
+}
+
+describe("workspace deletion worker", () => {
+  it("deletes the organization only after the durable tombstone is claimed and reconciled", async () => {
+    const { database, transaction } = createDatabase();
+
+    const result = await processWorkspaceDeletionBatch(database as never);
+
+    expect(result).toEqual({ claimed: true, completed: true, blocked: false, deferred: false });
+    expect(transaction.organization.delete).toHaveBeenCalledWith({ where: { id: "workspace-1" } });
+    expect(transaction.workspaceDeletion.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId: "workspace-1", leaseToken: "lease-1", status: "PROCESSING" },
+      data: expect.objectContaining({ status: "COMPLETED", providerRevocationInventory: [] }),
+    }));
+  });
+
+  it("defers deletion while workflow runs are still active", async () => {
+    const { database } = createDatabase({ activeRuns: 1 });
+
+    const result = await processWorkspaceDeletionBatch(database as never);
+
+    expect(result).toEqual({ claimed: true, completed: false, blocked: false, deferred: true });
+    expect(database.workspaceDeletion.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId: "workspace-1", leaseToken: "lease-1", status: "PROCESSING" },
+      data: expect.objectContaining({ status: "REQUESTED" }),
+    }));
+  });
+
+  it("blocks deletion until user-owned credentials are manually revoked", async () => {
+    const { database } = createDatabase({
+      inventory: [{
+        connectionId: "ai:credential-1",
+        provider: "ai:openai",
+        name: "gpt-test",
+        credentialsCiphertext: "",
+        encryptionContext: "",
+        status: "MANUAL_REQUIRED",
+      }],
+    });
+
+    const result = await processWorkspaceDeletionBatch(database as never);
+
+    expect(result).toEqual({ claimed: true, completed: false, blocked: true, deferred: false });
+    expect(database.workspaceDeletion.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "BLOCKED" }),
+    }));
+  });
+
+  it("waits for reserved AI requests before deleting provider credentials", async () => {
+    const { database } = createDatabase({ activeAIReservations: 1 });
+
+    const result = await processWorkspaceDeletionBatch(database as never);
+
+    expect(result).toEqual({ claimed: true, completed: false, blocked: false, deferred: true });
+  });
+});
