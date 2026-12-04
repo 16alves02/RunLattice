@@ -37,7 +37,7 @@ export async function GET(request: Request) {
       status: deletion.status,
       requestedAt: deletion.requestedAt,
       completedAt: deletion.completedAt,
-      lastError: deletion.lastError,
+      lastError: deletion.lastError ? "Deletion requires attention. Review credential status or retry after correcting the underlying issue." : null,
       credentials: inventory,
     });
   } catch (error) {
