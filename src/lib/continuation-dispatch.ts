@@ -35,9 +35,13 @@ export async function dispatchPendingWorkflowContinuations(
       SELECT c."id", c."runId", c."nodeId"
       FROM "WorkflowRunContinuation" c
       INNER JOIN "WorkflowRun" r ON r."id" = c."runId"
+      INNER JOIN "Workflow" w ON w."id" = r."workflowId"
+      INNER JOIN "Organization" o ON o."id" = w."organizationId"
       WHERE c."status" = 'PENDING'
         AND r."status" = 'QUEUED'
         AND r."currentNodeId" = c."nodeId"
+        AND w."status" = 'ACTIVE'
+        AND o."status" = 'ACTIVE'
       ORDER BY c."createdAt" ASC
       LIMIT ${batchSize}
       FOR UPDATE OF c SKIP LOCKED
