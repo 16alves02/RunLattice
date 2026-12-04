@@ -63,13 +63,19 @@ export async function POST(request: Request) {
   const body = await readBoundedJsonRequest(request, 4_096);
   if (!body.ok) return NextResponse.json({ error: "A valid confirmation payload is required." }, { status: 400 });
   if (!body.value || typeof body.value !== "object" || Array.isArray(body.value)
-    || (body.value as Record<string, unknown>).confirmation !== "DELETE") {
-    return NextResponse.json({ error: "Explicit deletion confirmation is required." }, { status: 400 });
+    || (body.value as Record<string, unknown>).confirmation !== "DELETE"
+    || typeof (body.value as Record<string, unknown>).organizationId !== "string"
+    || !(body.value as Record<string, unknown>).organizationId) {
+    return NextResponse.json({ error: "Workspace identifier and explicit deletion confirmation are required." }, { status: 400 });
+  }
+  const requestedOrganizationId = (body.value as Record<string, unknown>).organizationId as string;
+  if (requestedOrganizationId !== access.context.organizationId) {
+    return NextResponse.json({ error: "The active workspace changed. Reload settings before confirming deletion." }, { status: 409 });
   }
 
   try {
     const result = await requestWorkspaceDeletion({
-      organizationId: access.context.organizationId,
+      organizationId: requestedOrganizationId,
       userId: access.context.userId,
     });
     if (!result.accepted) {
