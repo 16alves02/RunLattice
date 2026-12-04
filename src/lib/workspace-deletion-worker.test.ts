@@ -37,6 +37,7 @@ function createDatabase(input: {
   const database = {
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
     workspaceDeletion: { updateMany },
+    billingCustomer: { findFirst: vi.fn().mockResolvedValue(null) },
     workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0), findMany: vi.fn().mockResolvedValue(input.runs ?? []) },
     workflow: { findMany: vi.fn().mockResolvedValue([]) },
     webhookDelivery: { findMany: vi.fn().mockResolvedValue([]) },
