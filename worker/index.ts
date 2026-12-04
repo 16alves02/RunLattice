@@ -658,7 +658,13 @@ const worker = pgmqExecutionEnabled ? null : new Worker<WorkflowJob>("workflow-r
       where: { id: admissionWorkflow.organizationId! },
       select: { status: true },
     });
-    if (!workspace || workspace.status !== "ACTIVE") return { claimed: false, capacityReached: false as const };
+    if (!workspace || workspace.status !== "ACTIVE") {
+      await transaction.workflowRun.updateMany({
+        where: { id: runId, workflowId, status: "QUEUED" },
+        data: { status: "CANCELLED", finishedAt: new Date(), error: "Workspace is being deleted; queued execution was cancelled." },
+      });
+      return { claimed: false, capacityReached: false as const };
+    }
     const subscription = await transaction.billingSubscription.findUnique({
       where: { organizationId: admissionWorkflow.organizationId! },
       select: { plan: true, status: true, currentPeriodEnd: true },
