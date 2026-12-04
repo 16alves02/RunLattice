@@ -33,6 +33,13 @@ export async function POST(request: Request) {
   try {
     const result = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.organizationId as string}, 0))`;
+      const currentMembership = await transaction.member.findFirst({
+        where: { organizationId: input.organizationId as string, userId: session.user.id },
+        select: { role: true },
+      });
+      if (!currentMembership || !currentMembership.role.split(",").some((role) => role.trim() === "owner")) {
+        return { accepted: false as const, reason: "owner_required" as const };
+      }
       const deletion = await transaction.workspaceDeletion.findUnique({
         where: { organizationId: input.organizationId as string },
         select: { status: true, providerRevocationInventory: true },
@@ -66,7 +73,7 @@ export async function POST(request: Request) {
       return { accepted: true as const };
     });
     if (!result.accepted) {
-      return NextResponse.json({ error: result.reason === "not_blocked" ? "Workspace deletion is not awaiting manual confirmation." : "Credential was not found or was already confirmed." }, { status: 409 });
+      return NextResponse.json({ error: result.reason === "owner_required" ? "Only a workspace owner can confirm credential revocation." : result.reason === "not_blocked" ? "Workspace deletion is not awaiting manual confirmation." : "Credential was not found or was already confirmed." }, { status: result.reason === "owner_required" ? 403 : 409 });
     }
     return NextResponse.json({ accepted: true, message: "Credential revocation was recorded. Workspace deletion will resume automatically." });
   } catch (error) {
