@@ -19,6 +19,7 @@ export default async function WorkspaceSettingsPage({
 }) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
+  if (!session.user.twoFactorEnabled) redirect("/two-factor");
   const params = await searchParams;
   const organizationId = params.organizationId || session.session.activeOrganizationId;
   if (!organizationId) redirect("/");
