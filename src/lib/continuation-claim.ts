@@ -30,11 +30,13 @@ export async function claimWorkflowContinuation(
     const references = await transaction.$queryRaw<Array<{
       runId: string;
       organizationId: string | null;
+      organizationStatus: string | null;
     }>>`
-      SELECT c."runId", w."organizationId"
+      SELECT c."runId", w."organizationId", o."status"::text AS "organizationStatus"
       FROM "WorkflowRunContinuation" c
       LEFT JOIN "WorkflowRun" r ON r."id" = c."runId"
       LEFT JOIN "Workflow" w ON w."id" = r."workflowId"
+      LEFT JOIN "Organization" o ON o."id" = w."organizationId"
       WHERE c."id" = ${input.continuationId}
     `;
     const reference = references[0];
@@ -56,6 +58,7 @@ export async function claimWorkflowContinuation(
       runStatus: string;
       organizationId: string | null;
       workflowStatus: string;
+      organizationStatus: string | null;
     }>>`
       SELECT
         r."id",
@@ -63,9 +66,11 @@ export async function claimWorkflowContinuation(
         r."currentNodeId",
         r."status"::text AS "runStatus",
         w."organizationId",
-        w."status"::text AS "workflowStatus"
+        w."status"::text AS "workflowStatus",
+        o."status"::text AS "organizationStatus"
       FROM "WorkflowRun" r
       INNER JOIN "Workflow" w ON w."id" = r."workflowId"
+      LEFT JOIN "Organization" o ON o."id" = w."organizationId"
       WHERE r."id" = ${reference.runId}
       FOR UPDATE OF r, w
     `;
@@ -93,14 +98,14 @@ export async function claimWorkflowContinuation(
       return { claimed: false as const, reason: "not_ready" as const };
     }
 
-    if (run.workflowStatus !== "ACTIVE" || !run.organizationId) {
+    if (run.workflowStatus !== "ACTIVE" || !run.organizationId || run.organizationStatus !== "ACTIVE") {
       const cancelledRun = await transaction.$executeRaw`
         UPDATE "WorkflowRun"
         SET "status" = 'CANCELLED',
             "finishedAt" = ${now},
             "heartbeatAt" = NULL,
             "leaseToken" = NULL,
-            "error" = 'Workflow became inactive or was detached from its workspace before this continuation was claimed.'
+            "error" = 'Workflow or workspace became inactive, deleting, or detached before this continuation was claimed.'
         WHERE "id" = ${reference.runId} AND "status" = 'QUEUED'
       `;
       const failedContinuation = await transaction.$executeRaw`
