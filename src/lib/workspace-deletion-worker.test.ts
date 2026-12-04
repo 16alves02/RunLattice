@@ -9,6 +9,8 @@ function createDatabase(input: {
   const deletion = {
     organizationId: "workspace-1",
     status: "PROCESSING",
+    requestedAt: new Date(Date.now() - 11 * 60_000),
+    stripeReconciledAt: null,
     attempts: 1,
     stripeCustomerId: null,
     stripeSubscriptionId: null,
