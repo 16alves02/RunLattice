@@ -845,3 +845,27 @@ Safety invariants and required tests:
 Decision for this pass: no schema or runtime code was changed. Implementing only a status column without atomically guarding every admission path would create a false sense of safety; implementing only a tombstone without making Stripe/webhook reconciliation consume it would leave the billing orphaning bug intact. The durable contract above is the prerequisite for the next implementation pass.
 
 No Stripe API calls, customer/subscription cancellations, provider revocations, production database changes, migrations, deployment, Railway/Supabase changes, GitHub Actions, or main-branch changes were made. No tests, typecheck, lint, Prisma validation or build were run.
+
+
+## Workspace deletion lifecycle implementation
+
+The workspace deletion contract now has an additive Prisma model and an independent tombstone:
+
+- `Organization.status` is `ACTIVE` or `DELETING`; the deletion request records its timestamp.
+- `WorkspaceDeletion` has no foreign key to `Organization`, so its Stripe customer, subscription and checkout-session identifiers survive the organization cascade.
+- The owner-only `POST /api/workspace/deletion` endpoint requires an explicit `confirmation: "DELETE"` payload. Its transaction uses the workspace advisory lock, snapshots encrypted integration credentials, marks the organization `DELETING`, pauses workflows, cancels queued runs and fails their pending/dispatched continuation records.
+- Better Auth's direct organization deletion endpoint is disabled. Invitation creation/acceptance and member addition/role changes reject a deleting workspace.
+- Request workspace resolution, workflow writes, integration writes, OAuth callbacks, run admission, BullMQ claims and PGMQ continuation claims all recheck the lifecycle state. A legacy worker stops after the current node; a queued continuation in a deleting workspace is finalized as cancelled.
+- The worker cancels open Stripe Checkout sessions, enumerates subscriptions for the retained Stripe customer (including subscriptions created after the request snapshot), cancels them and verifies terminal state before local deletion.
+- Google, Slack and Discord credentials are revoked before their local connection rows are removed. Shared Google/Slack authorizations are preserved while another workspace still references the same provider identity.
+- User-owned HTTP API keys and AI provider keys require manual revocation. The worker changes the deletion to `BLOCKED`, retains the encrypted inventory and waits for an owner to attest revocation through `POST /api/workspace/deletion/confirm`. This is an explicit manual attestation, not provider-side verification.
+- Only after active/queued runs are gone, Stripe cancellation is verified and every provider inventory entry is marked revoked does the worker delete the Organization. The independent tombstone is then marked `COMPLETED` and its credential inventory is cleared.
+- Delayed Stripe subscription/checkout/invoice events consult the tombstone and are acknowledged without recreating local billing mappings.
+
+Safety limits and unresolved validation:
+
+- The deletion worker has not been run against Stripe test mode or real Google/Slack/Discord test grants. It must be tested with provider-owned test accounts before production use.
+- The owner confirmation endpoint trusts the owner's explicit attestation for user-owned API keys; it cannot independently verify revocation at arbitrary providers.
+- An already-deleted Discord integration connection cannot be remotely revoked by a later workspace deletion because its webhook URL is no longer available. The integration removal flow must be treated as a separate provider-revocation path.
+- Account deletion is a separate lifecycle and is not implemented by this workspace deletion saga.
+- The migration is additive and has not been applied to any database. Prisma generation/validation, Postgres migration replay, unit/integration tests and production preflight remain mandatory.
