@@ -155,6 +155,41 @@ export async function DELETE(request: Request, context: RouteContext) {
       return NextResponse.json({ success: true, remoteAuthorizationRetained: "shared" in slackResult && slackResult.shared, remoteAuthorizationRevoked: !("shared" in slackResult && slackResult.shared) });
     }
 
+    if (connection.provider === "discord") {
+      let credentials: unknown;
+      try {
+        credentials = JSON.parse(decryptSecret(connection.credentialsCiphertext, `${access.context.organizationId}:discord`));
+      } catch {
+        return NextResponse.json({ error: "The Discord connection could not be decrypted. It was not removed." }, { status: 503 });
+      }
+      if (!credentials || typeof credentials !== "object" || !("webhookUrl" in credentials)
+        || typeof credentials.webhookUrl !== "string") {
+        return NextResponse.json({ error: "The stored Discord webhook URL is invalid. The connection was not removed." }, { status: 503 });
+      }
+      let webhookUrl: URL;
+      try { webhookUrl = new URL(credentials.webhookUrl); }
+      catch { return NextResponse.json({ error: "The stored Discord webhook URL is invalid. The connection was not removed." }, { status: 503 }); }
+      if (webhookUrl.protocol !== "https:" || !["discord.com", "discordapp.com"].includes(webhookUrl.hostname)
+        || !webhookUrl.pathname.startsWith("/api/webhooks/") || webhookUrl.username || webhookUrl.password
+        || webhookUrl.search || webhookUrl.hash) {
+        return NextResponse.json({ error: "The Discord webhook URL failed the provider safety check. The connection was not removed." }, { status: 503 });
+      }
+      let revoked: Response;
+      try {
+        revoked = await fetch(webhookUrl, { method: "DELETE", redirect: "error", signal: AbortSignal.timeout(10_000) });
+      } catch {
+        return NextResponse.json({ error: "Discord webhook revocation could not be confirmed. The connection remains saved." }, { status: 503 });
+      }
+      if (!revoked.ok && revoked.status !== 404) {
+        return NextResponse.json({ error: "Discord rejected webhook revocation. The connection remains saved." }, { status: 503 });
+      }
+      const removed = await prisma.integrationConnection.deleteMany({
+        where: { id, organizationId: access.context.organizationId, provider: "discord", credentialsCiphertext: connection.credentialsCiphertext },
+      });
+      if (removed.count !== 1) return NextResponse.json({ error: "The Discord connection changed while it was being removed." }, { status: 409 });
+      return NextResponse.json({ success: true, remoteAuthorizationRevoked: true });
+    }
+
     const result = await prisma.integrationConnection.deleteMany({
       where: { id, organizationId: access.context.organizationId },
     });
