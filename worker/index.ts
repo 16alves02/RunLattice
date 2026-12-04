@@ -26,6 +26,7 @@ import { buildGmailRawMessage } from "../src/lib/gmail-message";
 import { parseGoogleSheetsAppendResponse, parseGoogleSheetsAppendValues, parseGoogleSheetsReadResponse, readGoogleSheetsJsonResponse } from "../src/lib/google-sheets";
 import { buildSlackMessagePayload, parseSlackMessageResponse } from "../src/lib/slack-message";
 import { assertBullMqWorkflowQueueDrained } from "../src/lib/queue-migration-readiness";
+import { processWorkspaceDeletionBatch } from "../src/lib/workspace-deletion-worker";
 
 const prisma = new PrismaClient();
 const databaseUrl = process.env.DATABASE_URL;
@@ -50,6 +51,15 @@ const connection = {
   maxRetriesPerRequest: null,
   ...(parsedUrl.protocol === "rediss:" ? { tls: {} } : {}),
 };
+class WorkspaceDeletionRequestedError extends Error {}
+
+async function assertWorkspaceActiveForRun(organizationId: string) {
+  const workspace = await prisma.organization.findUnique({ where: { id: organizationId }, select: { status: true } });
+  if (!workspace || workspace.status !== "ACTIVE") {
+    throw new WorkspaceDeletionRequestedError("Workspace deletion was requested; the workflow stopped after its current node.");
+  }
+}
+
 interface WorkflowJob {
   runId: string;
   workflowId: string;
@@ -754,6 +764,7 @@ const worker = pgmqExecutionEnabled ? null : new Worker<WorkflowJob>("workflow-r
     let currentNode = definition.nodes.find((node) => node.kind === "trigger");
     const visitedNodes = new Set<string>();
     while (currentNode) {
+      await assertWorkspaceActiveForRun(workflow.organizationId);
       const node = currentNode;
       if (visitedNodes.has(node.id)) throw new Error("Workflow connections contain a cycle.");
       visitedNodes.add(node.id);
@@ -780,6 +791,7 @@ const worker = pgmqExecutionEnabled ? null : new Worker<WorkflowJob>("workflow-r
           result = { condition: evaluateCondition(node.config, executionContext) };
         } else {
           if (!(await ownsLease())) throw new Error("Execution lease was lost before the external action.");
+          await assertWorkspaceActiveForRun(workflow.organizationId);
           result = await executeAction(node, workflow.organizationId, executionContext);
         }
 
@@ -817,6 +829,13 @@ const worker = pgmqExecutionEnabled ? null : new Worker<WorkflowJob>("workflow-r
         currentNode = nextNode;
       } catch (error) {
         const safeMessage = error instanceof Error ? error.message : "The workflow step failed.";
+        if (error instanceof WorkspaceDeletionRequestedError) {
+          await prisma.workflowRunStep.update({
+            where: { id: ledgerStep.id, run: { is: { status: "RUNNING", leaseToken } } },
+            data: { status: "CANCELLED", finishedAt: new Date(), error: safeMessage },
+          });
+          throw error;
+        }
         await prisma.workflowRunStep.update({
           where: { id: ledgerStep.id, run: { is: { status: "RUNNING", leaseToken } } },
           data: {
@@ -850,15 +869,20 @@ const worker = pgmqExecutionEnabled ? null : new Worker<WorkflowJob>("workflow-r
     return output;
   } catch (error) {
     const message = error instanceof Error ? error.message : "The workflow execution failed.";
+    const cancelled = error instanceof WorkspaceDeletionRequestedError;
     const output = {
       executionMode: "LIVE",
       steps: serializeSteps(steps),
-      message: "Workflow execution stopped after a failed step.",
+      message: cancelled ? "Workflow cancelled because workspace deletion was requested." : "Workflow execution stopped after a failed step.",
     };
     await prisma.workflowRun.updateMany({
       where: { id: runId, status: "RUNNING", leaseToken },
-      data: { status: "FAILED", output, error: message, finishedAt: new Date(), heartbeatAt: null, leaseToken: null },
+      data: { status: cancelled ? "CANCELLED" : "FAILED", output, error: message, finishedAt: new Date(), heartbeatAt: null, leaseToken: null },
     });
+    if (cancelled) {
+      console.info("[worker] Workflow run cancelled because its workspace is being deleted.");
+      return { cancelled: true };
+    }
     console.error("[worker] Workflow execution failed:", message);
     return { success: false };
   }
