@@ -258,7 +258,7 @@ async function cancelStripeResources(input: {
     await input.renewLease();
     const subscription = await stripe.subscriptions.retrieve(subscriptionId);
     const subscriptionCustomerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
-    if (subscription.metadata.organizationId !== input.organizationId) {
+    if (!input.stripeCustomerId && subscription.metadata.organizationId !== input.organizationId) {
       throw new PermanentDeletionError("Stripe subscription does not match the retained workspace identity.");
     }
     if (input.stripeCustomerId && subscriptionCustomerId !== input.stripeCustomerId) {
