@@ -25,7 +25,7 @@ function createDatabase(input: {
     $queryRaw: queryRaw,
     workspaceDeletion: { updateMany, findUnique },
     workflowRun: { count: vi.fn().mockResolvedValue(input.activeRuns ?? 0) },
-    workflow: { findMany: vi.fn().mockResolvedValue([]) },
+    workflow: { findMany: vi.fn().mockResolvedValue([]), deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     aiUsageEvent: { count: vi.fn().mockResolvedValue(input.activeAIReservations ?? 0) },
     organization: {
       findUnique: vi.fn().mockResolvedValue({ status: "DELETING" }),
@@ -53,6 +53,7 @@ describe("workspace deletion worker", () => {
 
     expect(result).toEqual({ claimed: true, completed: true, blocked: false, deferred: false });
     expect(transaction.organization.delete).toHaveBeenCalledWith({ where: { id: "workspace-1" } });
+    expect(transaction.workflow.deleteMany).toHaveBeenCalledWith({ where: { organizationId: "workspace-1" } });
     expect(transaction.workspaceDeletion.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId: "workspace-1", leaseToken: "lease-1", status: "PROCESSING" },
       data: expect.objectContaining({ status: "COMPLETED", providerRevocationInventory: [] }),
