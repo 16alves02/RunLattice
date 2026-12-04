@@ -94,6 +94,8 @@ export async function syncStripeSubscription(
     // Serialize subscription snapshots per workspace so an older Stripe event
     // cannot overwrite a newer event that was committed concurrently.
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
+    const workspace = await transaction.organization.findUnique({ where: { id: organizationId }, select: { status: true } });
+    if (!workspace || workspace.status !== "ACTIVE") throw new Error("Workspace is being deleted; subscription synchronization is blocked.");
     const customerForWorkspace = await transaction.billingCustomer.findUnique({ where: { organizationId } });
     if (customerForWorkspace && customerForWorkspace.stripeCustomerId !== customerId) {
       throw new Error("RunLattice workspace is already assigned to a different Stripe customer.");
