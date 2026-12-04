@@ -17,9 +17,10 @@
     "db:deploy": "prisma migrate deploy",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "db:baseline": "node scripts/baseline-existing-prisma-migrations.mjs",
-    "worker:start": "npm run db:baseline && npm run db:deploy && npm run worker",
+    "worker:start": "npm run worker",
     "predev": "node scripts/generate-brand-icons.mjs",
-    "prebuild": "node scripts/generate-brand-icons.mjs"
+    "prebuild": "node scripts/generate-brand-icons.mjs",
+    "db:release": "npm run db:baseline && npm run db:deploy"
   },
   "dependencies": {
     "@prisma/client": "^6.7.0",
