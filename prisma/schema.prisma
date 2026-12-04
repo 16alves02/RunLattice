@@ -158,12 +158,14 @@ model Organization {
 // Deliberately independent of Organization so this tombstone survives cascades.
 model WorkspaceDeletion {
   organizationId             String @id
+  requestedByUserId          String?
   status                     WorkspaceDeletionStatus @default(REQUESTED)
   requestedAt                DateTime @default(now())
   updatedAt                  DateTime @updatedAt
   completedAt                DateTime?
   stripeCustomerId            String? @unique
   stripeSubscriptionId        String? @unique
+  stripeCheckoutSessionId     String? @unique
   providerRevocationInventory Json @default("[]")
   attempts                    Int @default(0)
   nextAttemptAt               DateTime?
