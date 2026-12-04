@@ -50,6 +50,8 @@ export async function POST(request: Request) {
   try {
     const result = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+      const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+      if (!workspace || workspace.status !== "ACTIVE") return { allowed: false as const, used: 0, limit: 0, reason: "workspace_deleting" as const };
       const subscription = await transaction.billingSubscription.findUnique({
         where: { organizationId: access.context.organizationId },
         select: { plan: true, status: true, currentPeriodEnd: true },
@@ -78,6 +80,9 @@ export async function POST(request: Request) {
     });
 
     if (!result.allowed) {
+      if ("reason" in result && result.reason === "workspace_deleting") {
+        return NextResponse.json({ error: "This workspace is being deleted and cannot accept changes.", code: "WORKSPACE_DELETING" }, { status: 409 });
+      }
       return NextResponse.json({
         error: "Your workspace has reached its integration connection limit. Upgrade your plan to connect more services.",
         usage: { used: result.used, limit: result.limit },
