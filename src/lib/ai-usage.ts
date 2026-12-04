@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 
-type UsageDatabase = Pick<PrismaClient, "aiWorkspaceUsage" | "aiUsageEvent" | "$transaction">;
+type UsageDatabase = Pick<PrismaClient, "aiWorkspaceUsage" | "aiUsageEvent" | "organization" | "$transaction">;
 
 export interface AIUsageLimits {
   monthlyRequests: number;
@@ -82,6 +82,9 @@ export async function reserveAIUsage(
   if (input.reservedTokens > limits.monthlyTokens || creditCost < 1 || creditCost > limits.monthlyCredits) return null;
 
   return database.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.organizationId}, 0))`;
+    const workspace = await transaction.organization.findUnique({ where: { id: input.organizationId }, select: { status: true } });
+    if (!workspace || workspace.status !== "ACTIVE") return null;
     await transaction.aiWorkspaceUsage.upsert({
       where: { organizationId_periodStart: { organizationId: input.organizationId, periodStart } },
       create: { organizationId: input.organizationId, periodStart },
@@ -136,27 +139,32 @@ export async function recordBYOKAIUsage(
     model: string;
     now?: Date;
   },
-): Promise<AIUsageReservation> {
-  const event = await database.aiUsageEvent.create({
-    data: {
+): Promise<AIUsageReservation | null> {
+  return database.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.organizationId}, 0))`;
+    const workspace = await transaction.organization.findUnique({ where: { id: input.organizationId }, select: { status: true } });
+    if (!workspace || workspace.status !== "ACTIVE") return null;
+    const event = await transaction.aiUsageEvent.create({
+      data: {
+        organizationId: input.organizationId,
+        userId: input.userId,
+        provider: input.provider,
+        model: input.model,
+        reservedTokens: 0,
+        creditCost: 0,
+        billingSource: "byok",
+      },
+      select: { id: true },
+    });
+    return {
+      eventId: event.id,
       organizationId: input.organizationId,
-      userId: input.userId,
-      provider: input.provider,
-      model: input.model,
+      periodStart: getUsagePeriodStart(input.now),
       reservedTokens: 0,
       creditCost: 0,
       billingSource: "byok",
-    },
-    select: { id: true },
+    };
   });
-  return {
-    eventId: event.id,
-    organizationId: input.organizationId,
-    periodStart: getUsagePeriodStart(input.now),
-    reservedTokens: 0,
-    creditCost: 0,
-    billingSource: "byok",
-  };
 }
 
 export async function settleAIUsage(
