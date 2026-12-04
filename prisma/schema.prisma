@@ -167,6 +167,7 @@ model WorkspaceDeletion {
   stripeSubscriptionId        String? @unique
   stripeCheckoutSessionId     String? @unique
   stripeReconciledAt          DateTime?
+  portalSessionRequestedAt    DateTime?
   schedulesRemovedAt          DateTime?
   providerRevocationInventory Json @default("[]")
   attempts                    Int @default(0)
@@ -414,6 +415,7 @@ model BillingCustomer {
   checkoutExpiresAt DateTime?
   checkoutRequestId String?    @unique
   checkoutRequestedAt DateTime?
+  portalSessionRequestedAt DateTime?
   trialUsedAt DateTime?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
