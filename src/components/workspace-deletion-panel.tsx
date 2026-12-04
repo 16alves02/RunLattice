@@ -177,10 +177,11 @@ export function WorkspaceDeletionPanel({
         {isOwner && deletion.status === "BLOCKED" ? <button className="btn" type="button" disabled={busy} onClick={() => void retryDeletion()}>Retry deletion</button> : null}
       </> : organizationStatus === "ACTIVE" && canRequestDeletion ? <>
         <p className="subtitle">Deleting this workspace permanently removes its workflows, run history, webhook deliveries, integrations and workspace data after provider and billing reconciliation. User-owned API keys may require manual revocation. Stripe financial records and the retained billing tombstone follow separate retention rules.</p>
-        <label className="auth-form">Type DELETE to confirm
-          <input className="field-input" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" />
-        </label>
-        <button className="btn btn-primary" type="button" disabled={busy || confirmation !== "DELETE"} onClick={() => void requestDeletion()}>Request permanent workspace deletion</button>
+        <div className="auth-form">
+          <label htmlFor="workspace-delete-confirmation">Type DELETE to confirm</label>
+          <input id="workspace-delete-confirmation" className="field-input" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" />
+          <button className="btn btn-primary" type="button" disabled={busy || confirmation !== "DELETE"} onClick={() => void requestDeletion()}>Request permanent workspace deletion</button>
+        </div>
       </> : organizationStatus === "DELETING" ? <p className="subtitle">The workspace is marked for deletion, but no progress record is available. Contact an owner or support.</p>
         : <p className="subtitle">Only a workspace owner with this workspace selected can request permanent deletion.</p>}
     </section>
