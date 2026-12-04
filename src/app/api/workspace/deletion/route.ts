@@ -24,10 +24,11 @@ export async function GET(request: Request) {
     if (!deletion || (!owner && deletion.requestedByUserId !== session.user.id)) {
       return NextResponse.json({ error: "Workspace deletion status not found." }, { status: 404 });
     }
-    const [remainingRuns, remainingWorkflows, remainingWebhookDeliveries] = await Promise.all([
+    const [remainingRuns, remainingWorkflows, remainingWebhookDeliveries, remainingAIReservations] = await Promise.all([
       prisma.workflowRun.count({ where: { workflow: { organizationId } } }),
       prisma.workflow.count({ where: { organizationId } }),
       prisma.webhookDelivery.count({ where: { workflow: { organizationId } } }),
+      prisma.aiUsageEvent.count({ where: { organizationId, status: "RESERVED" } }),
     ]);
     const inventory = Array.isArray(deletion.providerRevocationInventory)
       ? deletion.providerRevocationInventory.flatMap((item) => {
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
       requestedAt: deletion.requestedAt,
       completedAt: deletion.completedAt,
       lastError: deletion.lastError ? "Deletion requires attention. Review credential status or retry after correcting the underlying issue." : null,
-      progress: { remainingRuns, remainingWorkflows, remainingWebhookDeliveries },
+      progress: { remainingRuns, remainingWorkflows, remainingWebhookDeliveries, remainingAIReservations },
       credentials: inventory,
     });
   } catch (error) {
