@@ -219,6 +219,33 @@ describe("claimWorkflowContinuation", () => {
     expect(executeRaw).toHaveBeenCalledTimes(2);
   });
 
+  it("cancels a queued run when its workspace is deleting", async () => {
+    const { database, executeRaw } = createDatabase([
+      [{ runId: "run-deleting", organizationId: "org-deleting" }],
+      [],
+      [{
+        id: "run-deleting",
+        workflowId: "workflow-deleting",
+        currentNodeId: "node-1",
+        runStatus: "QUEUED",
+        organizationId: "org-deleting",
+        workflowStatus: "ACTIVE",
+        organizationStatus: "DELETING",
+      }],
+      [{ id: "continuation-deleting", nodeId: "node-1", status: "DISPATCHED" }],
+    ], [1, 1]);
+
+    await expect(claimWorkflowContinuation(database as never, {
+      continuationId: "continuation-deleting",
+      leaseToken: "lease-deleting",
+      now,
+    })).resolves.toEqual({ claimed: false, reason: "not_ready" });
+
+    expect(executeRaw).toHaveBeenCalledTimes(2);
+    expect(executeRaw.mock.calls[0][0]).toContain("CANCELLED");
+    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
+  });
+
   it("fails and finalizes a dispatched continuation when the queued run has no cursor", async () => {
     const { database, executeRaw } = createDatabase([
       [{ runId: "run-1", organizationId: "org-1" }],
