@@ -20,7 +20,6 @@ CREATE TABLE "WorkspaceDeletion" (
   "stripeSubscriptionId" TEXT,
   "stripeCheckoutSessionId" TEXT,
   "stripeReconciledAt" TIMESTAMP(3),
-  "portalSessionRequestedAt" TIMESTAMP(3),
   "schedulesRemovedAt" TIMESTAMP(3),
   "providerRevocationInventory" JSONB NOT NULL DEFAULT '[]'::jsonb,
   "attempts" INTEGER NOT NULL DEFAULT 0,
