@@ -70,6 +70,9 @@ export async function POST(request: Request, context: RouteContext) {
       }),
     });
     if (!quota.allowed) {
+      if (quota.reason === "workspace_deleting") {
+        return NextResponse.json({ error: "This workspace is being deleted and cannot accept new runs.", code: "WORKSPACE_DELETING" }, { status: 409 });
+      }
       return NextResponse.json({
         error: quota.reason === "active_workflow_limit"
           ? "This workflow is outside the active workflow allowance for the current plan. Pause another workflow or upgrade the plan."
