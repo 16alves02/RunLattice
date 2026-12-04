@@ -127,7 +127,7 @@ async function claimDeletion(database: PrismaClient, now: Date) {
     if (updated.count !== 1) return null;
     const deletion = await transaction.workspaceDeletion.findUnique({
       where: { organizationId: row.organizationId },
-      select: { organizationId: true, requestedAt: true, attempts: true, stripeCustomerId: true, stripeSubscriptionId: true, stripeCheckoutSessionId: true, stripeReconciledAt: true, portalSessionRequestedAt: true, schedulesRemovedAt: true, providerRevocationInventory: true },
+      select: { organizationId: true, requestedAt: true, attempts: true, stripeCustomerId: true, stripeSubscriptionId: true, stripeCheckoutSessionId: true, stripeReconciledAt: true, schedulesRemovedAt: true, providerRevocationInventory: true },
     });
     return deletion ? { ...deletion, leaseToken: token } : null;
   });
@@ -501,7 +501,7 @@ async function finalizeDeletion(database: PrismaClient, organizationId: string, 
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
     const deletion = await transaction.workspaceDeletion.findUnique({
       where: { organizationId },
-      select: { status: true, leaseToken: true, requestedAt: true, portalSessionRequestedAt: true, providerRevocationInventory: true },
+      select: { status: true, leaseToken: true, requestedAt: true, providerRevocationInventory: true },
     });
     if (!deletion || deletion.status !== "PROCESSING" || deletion.leaseToken !== leaseToken) return "lease_lost" as const;
 
@@ -519,10 +519,7 @@ async function finalizeDeletion(database: PrismaClient, organizationId: string, 
       transaction.webhookDelivery.count({ where: { workflow: { organizationId } } }),
     ]);
     if (remainingWorkflows > 0 || remainingRuns > 0 || remainingWebhookDeliveries > 0) return "workspace_data_remaining" as const;
-    const billingGraceEndsAt = Math.max(
-      deletion.requestedAt.getTime() + 10 * 60_000,
-      (deletion.portalSessionRequestedAt?.getTime() ?? 0) + 6 * 60_000,
-    );
+    const billingGraceEndsAt = deletion.requestedAt.getTime() + 10 * 60_000;
     if (Date.now() < billingGraceEndsAt) return "grace_period" as const;
 
     const organization = await transaction.organization.findUnique({
