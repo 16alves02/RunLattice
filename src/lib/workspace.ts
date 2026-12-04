@@ -42,6 +42,14 @@ export async function getRequestWorkspace(request: Request): Promise<
     return { response: NextResponse.json({ error: "A workspace membership is required." }, { status: 403 }) };
   }
 
+  const organization = await prisma.organization.findUnique({
+    where: { id: membership.organizationId },
+    select: { status: true },
+  });
+  if (!organization || organization.status !== "ACTIVE") {
+    return { response: NextResponse.json({ error: "This workspace is being deleted and is unavailable.", code: "WORKSPACE_DELETING" }, { status: 409 }) };
+  }
+
   return {
     context: {
       userId: session.user.id,
@@ -75,6 +83,12 @@ export async function requireServerWorkspace(): Promise<WorkspaceContext> {
       });
 
   if (!membership) redirect("/sign-in?error=workspace-required");
+
+  const organization = await prisma.organization.findUnique({
+    where: { id: membership.organizationId },
+    select: { status: true },
+  });
+  if (!organization || organization.status !== "ACTIVE") redirect("/workspace-unavailable");
 
   return {
     userId: session.user.id,
