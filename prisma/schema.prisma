@@ -167,6 +167,7 @@ model WorkspaceDeletion {
   stripeSubscriptionId        String? @unique
   stripeCheckoutSessionId     String? @unique
   stripeReconciledAt          DateTime?
+  schedulesRemovedAt          DateTime?
   providerRevocationInventory Json @default("[]")
   attempts                    Int @default(0)
   nextAttemptAt               DateTime?
