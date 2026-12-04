@@ -34,13 +34,13 @@ AI-generated workflows are drafts. They must be reviewed and saved by the user; 
 - Stripe-hosted subscription Checkout, Customer Portal and signed webhook processing, with Free/Pro/Team workspace entitlements and server-side workflow/run/AI quotas (sandbox credentials and end-to-end verification still required).
 - Workspace monthly AI request/token budgets and atomic per-user/per-workspace request throttling.
 - Vitest unit tests for workflow validation, execution paths, credential encryption, trigger configuration, webhook signatures and subscription entitlement rules.
-- PostgreSQL/Redis integration tests covering signed webhook acceptance, invalid signatures, replay rejection, scheduler lifecycle and the real worker's failure handling.
+- PostgreSQL/Redis integration tests covering signed webhook acceptance, invalid signatures, replay rejection, scheduler lifecycle, billing, OAuth, workspace deletion and the real worker's failure handling. They are present but must be run locally with `npm run preflight`; no passing result is claimed for the current branch.
 
 ## Current execution limits
 
 The worker currently supports manual, signed-webhook and cron-scheduled runs with exactly one trigger and at most one condition node. Condition nodes evaluate input data and route execution through an explicit true or false branch; only the selected path runs. Live external actions are limited to the operations explicitly marked available in the integration catalog: Discord message, Slack message, Gmail send email, Google Sheets read/append, and secured HTTP request. Other providers, triggers and actions are not implemented. Arbitrary code execution is not supported.
 
-Workflow action failures are persisted without automatically replaying the run. Non-idempotent sends and appends can have an unknown external outcome after a network timeout; RunLattice does not automatically resend them. The worker refreshes a database heartbeat while a run is active; a separate recovery sweep marks runs with an expired five-minute heartbeat as FAILED. It does not replay the run because an external action may already have happened. Step checkpoints are persisted, but resuming from a checkpoint and exactly-once delivery are not supported.
+Workflow action failures are persisted without automatically replaying the run. Non-idempotent sends and appends can have an unknown external outcome after a network timeout; RunLattice does not automatically resend them. The worker refreshes a database heartbeat while a run is active; a separate recovery sweep marks runs with an expired five-minute heartbeat as FAILED. It does not replay the run because an external action may already have happened. The default BullMQ worker does not resume a run after an interrupted node. An opt-in PostgreSQL/PGMQ continuation path can resume only between committed node boundaries; it is disabled by default, requires a drained BullMQ queue and a separately validated migration/cutover. An interrupted external action remains OUTCOME_UNKNOWN and is never replayed automatically. Exactly-once external delivery is not supported.
 
 ## Integration security
 
@@ -170,16 +170,16 @@ RunLattice is an early-stage automation product prototype, not yet a production-
 - [x] Redis/BullMQ queue and first live Discord action
 - [x] Encrypted workspace-scoped integration credentials
 - [x] Run heartbeats and conservative stale-run detection (no automatic replay)
-- [ ] Durable execution resumption and safe retry policies
+- [~] Opt-in durable continuation between committed node boundaries (not enabled or production-validated); no in-node resume or automatic replay of uncertain external effects
 - [x] Condition evaluation and branching
 - [ ] Additional integrations and OAuth connections
 - [x] Signed inbound webhooks and scheduled triggers
-- [ ] Member administration and invitation seat enforcement
+- [~] Workspace member/invitation UI and server-side seat enforcement (full account lifecycle and production validation remain outstanding)
 - [x] Transactional email integration (Resend; provider credentials and domain verification pending)
 - [x] AI workflow planning foundation, workspace usage budgets and application request throttling
 - [ ] Deployment-edge abuse protection and production observability
 - [x] Stripe billing code and plan entitlement enforcement (sandbox configuration and end-to-end tests pending)
-- [x] PostgreSQL/Redis API and worker integration test coverage
+- [~] PostgreSQL/Redis API and worker integration test coverage (tests added; current branch preflight not yet executed)
 - [ ] Managed public demo with provisioned PostgreSQL, Redis and a persistent worker
 - [ ] Security review and public launch readiness
 
