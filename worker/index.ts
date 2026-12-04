@@ -650,6 +650,11 @@ const worker = pgmqExecutionEnabled ? null : new Worker<WorkflowJob>("workflow-r
   const leaseToken = randomUUID();
   const admission = await prisma.$transaction(async (transaction) => {
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${admissionWorkflow.organizationId!}, 0))::text AS lock_value`;
+    const workspace = await transaction.organization.findUnique({
+      where: { id: admissionWorkflow.organizationId! },
+      select: { status: true },
+    });
+    if (!workspace || workspace.status !== "ACTIVE") return { claimed: false, capacityReached: false as const };
     const subscription = await transaction.billingSubscription.findUnique({
       where: { organizationId: admissionWorkflow.organizationId! },
       select: { plan: true, status: true, currentPeriodEnd: true },
