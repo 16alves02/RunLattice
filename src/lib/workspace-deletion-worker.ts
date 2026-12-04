@@ -170,6 +170,10 @@ async function cancelStripeResources(input: {
   if (input.stripeSubscriptionId) subscriptionIds.add(input.stripeSubscriptionId);
   if (input.stripeCheckoutSessionId) {
     const session = await stripe.checkout.sessions.retrieve(input.stripeCheckoutSessionId);
+    const sessionCustomerId = typeof session.customer === "string" ? session.customer : session.customer?.id ?? null;
+    if (input.stripeCustomerId && sessionCustomerId !== input.stripeCustomerId) {
+      throw new PermanentDeletionError("Stripe checkout session does not match the retained workspace customer.");
+    }
     if (session.status === "open") {
       await stripe.checkout.sessions.expire(input.stripeCheckoutSessionId);
     } else if (session.status === "complete" && typeof session.subscription === "string") {
@@ -195,6 +199,10 @@ async function cancelStripeResources(input: {
   }
   for (const subscriptionId of subscriptionIds) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+    const subscriptionCustomerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
+    if (input.stripeCustomerId && subscriptionCustomerId !== input.stripeCustomerId) {
+      throw new PermanentDeletionError("Stripe subscription does not match the retained workspace customer.");
+    }
     if (subscription.status !== "canceled" && subscription.status !== "incomplete_expired") {
       await stripe.subscriptions.cancel(subscriptionId);
     }
