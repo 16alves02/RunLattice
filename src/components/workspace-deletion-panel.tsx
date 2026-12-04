@@ -89,7 +89,7 @@ export function WorkspaceDeletionPanel({
     setError("");
     setNotice("");
     try {
-      await post("/api/workspace/deletion", { confirmation: "DELETE" });
+      await post("/api/workspace/deletion", { organizationId, confirmation: "DELETE" });
       router.replace("/settings/workspace?organizationId=" + encodeURIComponent(organizationId));
       setConfirmation("");
       setNotice("Deletion requested. New workspace activity is now blocked.");
