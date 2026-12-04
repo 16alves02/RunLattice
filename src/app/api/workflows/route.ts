@@ -50,7 +50,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const workflow = await prisma.workflow.create({
+    const result = await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${access.context.organizationId}, 0))`;
+      const workspace = await transaction.organization.findUnique({ where: { id: access.context.organizationId }, select: { status: true } });
+      if (!workspace || workspace.status !== "ACTIVE") return { unavailable: true as const };
+      const workflow = await transaction.workflow.create({
       data: {
         userId: access.context.userId,
         organizationId: access.context.organizationId,
@@ -69,8 +73,11 @@ export async function POST(request: Request) {
         createdAt: true,
         updatedAt: true,
       },
+      });
+      return { unavailable: false as const, workflow };
     });
-    return NextResponse.json({ data: workflow }, { status: 201 });
+    if (result.unavailable) return NextResponse.json({ error: "This workspace is being deleted and cannot accept changes.", code: "WORKSPACE_DELETING" }, { status: 409 });
+    return NextResponse.json({ data: result.workflow }, { status: 201 });
   } catch (error) {
     console.error("Unable to create workflow:", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "The workflow could not be saved." }, { status: 503 });
