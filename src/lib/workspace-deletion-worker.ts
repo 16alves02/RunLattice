@@ -408,12 +408,13 @@ async function processInventoryEntry(
   }, { maxWait: 10_000, timeout: 25_000 });
 }
 
-async function removeWorkspaceSchedules(database: PrismaClient, organizationId: string) {
+async function removeWorkspaceSchedules(database: PrismaClient, organizationId: string, renewLease: () => Promise<void>) {
   const workflows = await database.workflow.findMany({
     where: { organizationId, triggerType: "SCHEDULE" },
     select: { id: true },
   });
   for (const workflow of workflows) {
+    await renewLease();
     await syncWorkflowSchedule({
       workflowId: workflow.id,
       status: "PAUSED",
@@ -568,7 +569,7 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
     const finalScheduleRemovalDue = Date.now() >= billingGraceEndsAt
       && (!deletion.schedulesRemovedAt || deletion.schedulesRemovedAt.getTime() < billingGraceEndsAt);
     if (!deletion.schedulesRemovedAt || finalScheduleRemovalDue) {
-      await removeWorkspaceSchedules(database, organizationId);
+      await removeWorkspaceSchedules(database, organizationId, () => renewDeletionLease(database, organizationId, leaseToken));
       const schedulesRemoved = await database.workspaceDeletion.updateMany({
         where: { organizationId, leaseToken, status: "PROCESSING" },
         data: { schedulesRemovedAt: new Date(), leaseExpiresAt: new Date(Date.now() + 120_000) },
