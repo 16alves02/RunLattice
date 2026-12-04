@@ -49,7 +49,7 @@ describe("workspace deletion request", () => {
       organizationId: "workspace-1",
       userId: "owner-1",
       now: new Date("2026-12-04T12:00:00.000Z"),
-    });
+    }, database as never);
 
     expect(result).toEqual({ accepted: true, alreadyRequested: false });
     expect(transaction.organization.updateMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -76,7 +76,7 @@ describe("workspace deletion request", () => {
 
   it("rejects deletion requests from non-owners", async () => {
     const { database, transaction } = createDatabase({ role: "admin" });
-    const result = await requestWorkspaceDeletion({ organizationId: "workspace-1", userId: "admin-1" });
+    const result = await requestWorkspaceDeletion({ organizationId: "workspace-1", userId: "admin-1" }, database as never);
 
     expect(result).toEqual({ accepted: false, reason: "owner_required" });
     expect(transaction.organization.updateMany).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe("workspace deletion request", () => {
 
   it("is idempotent when a tombstone already exists", async () => {
     const { database, transaction } = createDatabase({ existing: true });
-    const result = await requestWorkspaceDeletion({ organizationId: "workspace-1", userId: "owner-1" });
+    const result = await requestWorkspaceDeletion({ organizationId: "workspace-1", userId: "owner-1" }, database as never);
 
     expect(result).toEqual({ accepted: true, alreadyRequested: true });
     expect(transaction.organization.updateMany).not.toHaveBeenCalled();
