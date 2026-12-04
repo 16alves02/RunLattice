@@ -38,3 +38,27 @@ CREATE UNIQUE INDEX "WorkspaceDeletion_leaseToken_key"
   ON "WorkspaceDeletion"("leaseToken");
 CREATE INDEX "WorkspaceDeletion_status_nextAttemptAt_idx"
   ON "WorkspaceDeletion"("status", "nextAttemptAt");
+
+-- The tombstone contains encrypted provider credentials and Stripe identifiers.
+-- It is server-only and must not become reachable through the Supabase Data API.
+ALTER TABLE "WorkspaceDeletion" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE "WorkspaceDeletion" FROM PUBLIC;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL PRIVILEGES ON TABLE "WorkspaceDeletion" FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL PRIVILEGES ON TABLE "WorkspaceDeletion" FROM authenticated';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon')
+     AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    CREATE POLICY deny_supabase_data_api_roles
+      ON "WorkspaceDeletion"
+      FOR ALL TO anon, authenticated
+      USING (false)
+      WITH CHECK (false);
+  END IF;
+END
+$$;
