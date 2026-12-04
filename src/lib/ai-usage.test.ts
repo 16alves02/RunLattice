@@ -9,7 +9,7 @@ import {
   settleAIUsage,
 } from "@/lib/ai-usage";
 
-function createDatabase(reservationCount = 1) {
+function createDatabase(reservationCount = 1, workspaceStatus = "ACTIVE") {
   const aiWorkspaceUsage = {
     upsert: vi.fn().mockResolvedValue({}),
     updateMany: vi.fn().mockResolvedValue({ count: reservationCount }),
@@ -17,8 +17,11 @@ function createDatabase(reservationCount = 1) {
   const aiUsageEvent = {
     create: vi.fn().mockResolvedValue({ id: "event-1" }),
     update: vi.fn().mockResolvedValue({}),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   };
-  const transaction = { aiWorkspaceUsage, aiUsageEvent };
+  const organization = { findUnique: vi.fn().mockResolvedValue({ status: workspaceStatus }) };
+  const queryRaw = vi.fn().mockResolvedValue([]);
+  const transaction = { aiWorkspaceUsage, aiUsageEvent, organization, $queryRaw: queryRaw };
   const database = {
     ...transaction,
     $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
@@ -70,6 +73,21 @@ describe("workspace AI usage accounting", () => {
     expect(transaction.aiUsageEvent.create).not.toHaveBeenCalled();
   });
 
+  it("rejects new AI reservations after workspace deletion starts", async () => {
+    const { database, transaction } = createDatabase(1, "DELETING");
+    const result = await reserveAIUsage(database as never, {
+      organizationId: "workspace-1",
+      userId: "user-1",
+      provider: "openai",
+      model: "test-model",
+      reservedTokens: 2_000,
+      limits: { monthlyRequests: 10, monthlyCredits: 20, monthlyTokens: 10_000 },
+    });
+    expect(result).toBeNull();
+    expect(transaction.aiWorkspaceUsage.upsert).not.toHaveBeenCalled();
+    expect(transaction.aiUsageEvent.create).not.toHaveBeenCalled();
+  });
+
   it("reconciles reserved tokens with provider-reported usage", async () => {
     const { database, transaction } = createDatabase();
     await settleAIUsage(database as never, {
@@ -85,8 +103,8 @@ describe("workspace AI usage accounting", () => {
       where: { organizationId: "workspace-1", periodStart: new Date("2026-11-01T00:00:00.000Z") },
       data: { tokensUsed: { decrement: 1_000 } },
     });
-    expect(transaction.aiUsageEvent.update).toHaveBeenCalledWith({
-      where: { id: "event-1" },
+    expect(transaction.aiUsageEvent.updateMany).toHaveBeenCalledWith({
+      where: { id: "event-1", status: "RESERVED" },
       data: { status: "SUCCEEDED", promptTokens: 600, completionTokens: 400 },
     });
   });
@@ -102,7 +120,7 @@ describe("workspace AI usage accounting", () => {
       creditCost: 1,
     });
     expect(transaction.aiWorkspaceUsage.updateMany).not.toHaveBeenCalled();
-    expect(transaction.aiUsageEvent.update).toHaveBeenCalledWith({ where: { id: "event-1" }, data: { status: "FAILED" } });
+    expect(transaction.aiUsageEvent.updateMany).toHaveBeenCalledWith({ where: { id: "event-1", status: "RESERVED" }, data: { status: "FAILED" } });
   });
 
 
@@ -133,8 +151,8 @@ describe("workspace AI usage accounting", () => {
       creditCost: 0,
     }, { promptTokens: 100, completionTokens: 50 });
     expect(transaction.aiWorkspaceUsage.updateMany).not.toHaveBeenCalled();
-    expect(transaction.aiUsageEvent.update).toHaveBeenCalledWith({
-      where: { id: "event-1" },
+    expect(transaction.aiUsageEvent.updateMany).toHaveBeenCalledWith({
+      where: { id: "event-1", status: "RESERVED" },
       data: { status: "SUCCEEDED", promptTokens: 100, completionTokens: 50 },
     });
   });
