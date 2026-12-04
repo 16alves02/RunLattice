@@ -130,7 +130,7 @@ async function handleEvent(event: Stripe.Event): Promise<{
         const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
         const subscriptionCustomerId = customerId(subscription.customer as string | Stripe.Customer | Stripe.DeletedCustomer | null);
         const deletion = await findWorkspaceDeletion({ stripeCustomerId, stripeSubscriptionId: subscriptionId });
-        if (deletion) return { organizationId: deletion.organizationId, objectId: invoice.id, actionRequired: true };
+        if (deletion) return { objectId: invoice.id, actionRequired: true };
         if (!stripeCustomerId || subscriptionCustomerId !== stripeCustomerId) {
           throw new Error("Invoice customer does not match the referenced Stripe subscription customer.");
         }
