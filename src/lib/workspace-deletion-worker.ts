@@ -120,7 +120,6 @@ async function claimDeletion(database: PrismaClient, now: Date) {
         status: "PROCESSING",
         leaseToken: token,
         leaseExpiresAt: new Date(now.getTime() + 120_000),
-        attempts: { increment: 1 },
         lastError: null,
       },
     });
@@ -149,6 +148,20 @@ async function deferDeletion(database: PrismaClient, organizationId: string, lea
       leaseToken: null,
       leaseExpiresAt: null,
       nextAttemptAt: new Date(Date.now() + 30_000),
+      lastError: message,
+    },
+  });
+}
+
+async function retryDeletion(database: PrismaClient, organizationId: string, leaseToken: string, message: string) {
+  await database.workspaceDeletion.updateMany({
+    where: { organizationId, leaseToken, status: "PROCESSING" },
+    data: {
+      status: "REQUESTED",
+      attempts: { increment: 1 },
+      leaseToken: null,
+      leaseExpiresAt: null,
+      nextAttemptAt: new Date(Date.now() + 60_000),
       lastError: message,
     },
   });
@@ -475,11 +488,11 @@ export async function processWorkspaceDeletionBatch(database: PrismaClient) {
     return { claimed: true, completed: false, blocked: false, deferred: false };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Workspace deletion failed.";
-    if (error instanceof PermanentDeletionError || attempts >= 5) {
+    if (error instanceof PermanentDeletionError || attempts >= 4) {
       await blockDeletion(database, organizationId, leaseToken, message);
       return { claimed: true, completed: false, blocked: true, deferred: false };
     }
-    await deferDeletion(database, organizationId, leaseToken, message);
+    await retryDeletion(database, organizationId, leaseToken, message);
     return { claimed: true, completed: false, blocked: false, deferred: true };
   }
 }
