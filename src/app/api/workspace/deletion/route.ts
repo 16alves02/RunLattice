@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   if (!session.user.twoFactorEnabled) return NextResponse.json({ error: "Two-factor authentication setup is required." }, { status: 403 });
-  const organizationId = session.session.activeOrganizationId ?? new URL(request.url).searchParams.get("organizationId");
+  const organizationId = new URL(request.url).searchParams.get("organizationId") ?? session.session.activeOrganizationId;
   if (!organizationId) return NextResponse.json({ error: "Select the workspace whose deletion status you want to inspect." }, { status: 400 });
 
   try {
