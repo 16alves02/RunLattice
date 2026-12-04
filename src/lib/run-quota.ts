@@ -42,6 +42,14 @@ export async function createQuotaBoundWorkflowRun<T>(input: {
     // from consuming the same final monthly execution slot or active workflow slot.
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.organizationId}, 0))::text AS lock_value`;
 
+    const workspace = await transaction.organization.findUnique({
+      where: { id: input.organizationId },
+      select: { status: true },
+    });
+    if (!workspace || workspace.status !== "ACTIVE") {
+      return { allowed: false as const, used: 0, limit: 0, reason: "monthly_runs" as const };
+    }
+
     // Resolve the clock only after acquiring the lock: a request waiting across
     // the UTC month boundary must be admitted against the new billing month.
     const now = input.now ?? new Date();
