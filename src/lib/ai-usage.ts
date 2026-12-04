@@ -174,6 +174,15 @@ export async function settleAIUsage(
 ) {
   const actualTokens = Math.max(0, usage.promptTokens) + Math.max(0, usage.completionTokens);
   await database.$transaction(async (transaction) => {
+    const settled = await transaction.aiUsageEvent.updateMany({
+      where: { id: reservation.eventId, status: "RESERVED" },
+      data: {
+        status: "SUCCEEDED",
+        promptTokens: Math.max(0, usage.promptTokens),
+        completionTokens: Math.max(0, usage.completionTokens),
+      },
+    });
+    if (settled.count !== 1) throw new Error("AI usage reservation is no longer active.");
     if (reservation.billingSource === "platform") {
       const difference = actualTokens - reservation.reservedTokens;
       await transaction.aiWorkspaceUsage.updateMany({
@@ -183,22 +192,14 @@ export async function settleAIUsage(
           : { tokensUsed: { decrement: Math.abs(difference) } },
       });
     }
-    await transaction.aiUsageEvent.update({
-      where: { id: reservation.eventId },
-      data: {
-        status: "SUCCEEDED",
-        promptTokens: Math.max(0, usage.promptTokens),
-        completionTokens: Math.max(0, usage.completionTokens),
-      },
-    });
   });
 }
 
 export async function markAIUsageFailed(database: UsageDatabase, reservation: AIUsageReservation) {
   // Keep the reservation charged: a provider timeout can occur after the
   // provider accepted and processed the request, so usage is ambiguous.
-  await database.aiUsageEvent.update({
-    where: { id: reservation.eventId },
+  await database.aiUsageEvent.updateMany({
+    where: { id: reservation.eventId, status: "RESERVED" },
     data: { status: "FAILED" },
   });
 }
