@@ -201,7 +201,7 @@ async function cancelStripeResources(input: {
   await input.renewLease();
   if (input.stripeCustomerId) {
     let exhaustedOpenSessions = false;
-    for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+    for (let pageNumber = 0; pageNumber <= 20; pageNumber += 1) {
       await input.renewLease();
       const page = await stripe.checkout.sessions.list({
         customer: input.stripeCustomerId,
@@ -212,6 +212,7 @@ async function cancelStripeResources(input: {
         exhaustedOpenSessions = true;
         break;
       }
+      if (pageNumber === 20) throw new Error("Too many open Stripe Checkout sessions to reconcile safely.");
       for (const session of page.data) {
         await input.renewLease();
         try {
@@ -242,7 +243,15 @@ async function cancelStripeResources(input: {
       throw new PermanentDeletionError("Stripe checkout session does not match the retained workspace customer.");
     }
     if (session.status === "open") {
-      await stripe.checkout.sessions.expire(input.stripeCheckoutSessionId);
+      try {
+        await stripe.checkout.sessions.expire(input.stripeCheckoutSessionId);
+      } catch (error) {
+        const currentSession = await stripe.checkout.sessions.retrieve(input.stripeCheckoutSessionId);
+        if (currentSession.status === "open") throw error;
+        if (currentSession.status === "complete" && currentSession.subscription) {
+          subscriptionIds.add(typeof currentSession.subscription === "string" ? currentSession.subscription : currentSession.subscription.id);
+        }
+      }
     } else if (session.status === "complete" && typeof session.subscription === "string") {
       subscriptionIds.add(session.subscription);
     } else if (session.status === "complete" && session.subscription && typeof session.subscription === "object") {
