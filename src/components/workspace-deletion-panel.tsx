@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 type DeletionCredential = {
   connectionId: string;
@@ -37,6 +38,7 @@ export function WorkspaceDeletionPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const router = useRouter();
 
   const refresh = useCallback(async () => {
     const response = await fetch(`/api/workspace/deletion?organizationId=${encodeURIComponent(organizationId)}`, {
@@ -85,6 +87,7 @@ export function WorkspaceDeletionPanel({
     setNotice("");
     try {
       await post("/api/workspace/deletion", { confirmation: "DELETE" });
+      router.replace("/settings/workspace?organizationId=" + encodeURIComponent(organizationId));
       setConfirmation("");
       setNotice("Deletion requested. New workspace activity is now blocked.");
       await refresh();
