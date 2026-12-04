@@ -214,7 +214,15 @@ async function cancelStripeResources(input: {
       }
       for (const session of page.data) {
         await input.renewLease();
-        await stripe.checkout.sessions.expire(session.id);
+        try {
+          await stripe.checkout.sessions.expire(session.id);
+        } catch (error) {
+          const currentSession = await stripe.checkout.sessions.retrieve(session.id);
+          if (currentSession.status === "open") throw error;
+          if (currentSession.status === "complete" && currentSession.subscription) {
+            subscriptionIds.add(typeof currentSession.subscription === "string" ? currentSession.subscription : currentSession.subscription.id);
+          }
+        }
       }
     }
     if (!exhaustedOpenSessions) throw new Error("Too many open Stripe Checkout sessions to reconcile safely.");
