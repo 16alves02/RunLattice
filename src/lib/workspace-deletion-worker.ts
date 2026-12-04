@@ -195,7 +195,7 @@ async function cancelStripeResources(input: {
     await input.renewLease();
     const customer = await stripe.customers.retrieve(input.stripeCustomerId);
     stripeCustomerDeleted = "deleted" in customer && customer.deleted === true;
-    if (!stripeCustomerDeleted && customer.metadata.organizationId !== input.organizationId) {
+    if (!("deleted" in customer) && customer.metadata.organizationId !== input.organizationId) {
       throw new PermanentDeletionError("Stripe customer does not match the retained workspace identity.");
     }
   }
