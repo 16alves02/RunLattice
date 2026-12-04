@@ -345,7 +345,6 @@ describe("claimWorkflowContinuation", () => {
         organizationId: null,
         workflowStatus: "ACTIVE",
         organizationStatus: null,
-        organizationStatus: "ACTIVE",
       }],
       [{ id: "continuation-detached", nodeId: "node-1", status: "DISPATCHED" }],
     ], [1, 1]);
