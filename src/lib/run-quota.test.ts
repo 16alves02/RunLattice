@@ -1,7 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import { admitRunUnderQuota, isWorkflowWithinActivePlanLimit } from "@/lib/run-quota";
 
-describe("workspace execution entitlements", () => {\n  it("allows only the oldest active workflows retained within the downgraded plan limit", () => {\n    const entitled = ["workflow-oldest", "workflow-second", "workflow-third"];\n    expect(isWorkflowWithinActivePlanLimit(entitled, "workflow-oldest")).toBe(true);\n    expect(isWorkflowWithinActivePlanLimit(entitled, "workflow-third")).toBe(true);\n    expect(isWorkflowWithinActivePlanLimit(entitled, "workflow-newest")).toBe(false);\n  });\n\n  it("does not allow a workflow omitted from the entitlement snapshot", () => {\n    expect(isWorkflowWithinActivePlanLimit([], "workflow-any")).toBe(false);\n  });\n});\n\ndescribe("workspace monthly execution quota", () => {
+describe("workspace execution entitlements", () => {
+  it("allows only the oldest active workflows retained within the downgraded plan limit", () => {
+    const entitled = ["workflow-oldest", "workflow-second", "workflow-third"];
+    expect(isWorkflowWithinActivePlanLimit(entitled, "workflow-oldest")).toBe(true);
+    expect(isWorkflowWithinActivePlanLimit(entitled, "workflow-third")).toBe(true);
+    expect(isWorkflowWithinActivePlanLimit(entitled, "workflow-newest")).toBe(false);
+  });
+
+  it("does not allow a workflow omitted from the entitlement snapshot", () => {
+    expect(isWorkflowWithinActivePlanLimit([], "workflow-any")).toBe(false);
+  });
+});
+
+describe("workspace monthly execution quota", () => {
   it("admits the final available execution", async () => {
     const create = vi.fn().mockResolvedValue({ id: "run-100" });
     const result = await admitRunUnderQuota(99, 100, create);
