@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     const inventory = Array.isArray(deletion.providerRevocationInventory)
       ? deletion.providerRevocationInventory.flatMap((item) => {
           if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-          const entry = item as Record<string, unknown>;
+          const entry = item as unknown as Record<string, unknown>;
           if (typeof entry.connectionId !== "string" || typeof entry.provider !== "string"
             || typeof entry.name !== "string" || typeof entry.status !== "string") return [];
           return [{ connectionId: entry.connectionId, provider: entry.provider, name: entry.name, status: entry.status }];
