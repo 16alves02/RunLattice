@@ -8,6 +8,18 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+enum OrganizationLifecycleStatus {
+  ACTIVE
+  DELETING
+}
+
+enum WorkspaceDeletionStatus {
+  REQUESTED
+  PROCESSING
+  BLOCKED
+  COMPLETED
+}
+
 enum WorkflowStatus {
   DRAFT
   ACTIVE
@@ -124,6 +136,8 @@ model Organization {
   slug               String       @unique
   logo               String?
   metadata           String?
+  status             OrganizationLifecycleStatus @default(ACTIVE)
+  deletionRequestedAt DateTime?
   createdAt          DateTime     @default(now())
   members            Member[]
   invitations        Invitation[]
@@ -137,6 +151,27 @@ model Organization {
   stripeEvents        StripeEvent[]
   googleOAuthStates   GoogleOAuthState[]
   slackOAuthStates    SlackOAuthState[]
+
+  @@index([status, createdAt])
+}
+
+// Deliberately independent of Organization so this tombstone survives cascades.
+model WorkspaceDeletion {
+  organizationId             String @id
+  status                     WorkspaceDeletionStatus @default(REQUESTED)
+  requestedAt                DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+  completedAt                DateTime?
+  stripeCustomerId            String? @unique
+  stripeSubscriptionId        String? @unique
+  providerRevocationInventory Json @default("[]")
+  attempts                    Int @default(0)
+  nextAttemptAt               DateTime?
+  leaseToken                  String? @unique
+  leaseExpiresAt              DateTime?
+  lastError                   String?
+
+  @@index([status, nextAttemptAt])
 }
 
 model Member {
