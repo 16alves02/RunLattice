@@ -151,7 +151,7 @@ export function WorkspaceDeletionPanel({
       {deletion ? <>
         <p className="activity-meta">Deletion requested {new Date(deletion.requestedAt).toLocaleString()}.</p>
         <div className="member-row">
-          <div><strong>Remaining workflow data</strong><p className="activity-meta">Runs, workflows, webhook deliveries and AI reservations.</p></div>
+          <div><strong>Remaining workspace records</strong><p className="activity-meta">Runs, workflows, webhook deliveries and AI reservations.</p></div>
           <strong>{remainingItems.toLocaleString()}</strong>
         </div>
         <div className="member-list">
