@@ -212,3 +212,21 @@ Clientes não conseguem saber, num local único e atualizado, que fornecedores p
 
 **Ação necessária**
 Criar lista pública versionada apenas depois de confirmar fornecedores ativos, entidades legais, serviços, finalidades, regiões e links para DPAs/subprocessadores de cada fornecedor.
+
+
+## Ponto 8/18 — Exportação, eliminação e dados retidos legalmente
+
+**Veredicto: ❌ FALHA**
+
+**Evidência**
+- O schema Prisma contém dados de conta, sessões, OAuth, 2FA, workspaces, workflows, execuções, credenciais, IA e faturação.
+- A árvore de src/app e src/app/api não apresenta fluxo de exportação de conta nem endpoint/interface de eliminação de conta identificado.
+- src/components/security-sessions.tsx permite revogar sessões; isso não elimina a conta nem os dados associados.
+- Não foi identificado processo de eliminação de filas Redis, logs, backups, credenciais externas ou dados em Stripe/Resend/Google/Slack.
+- O DPA draft deixa exportação/eliminação e períodos de retenção por definir.
+
+**Risco prático**
+Um titular pode não conseguir obter uma cópia completa ou pedir eliminação de forma autónoma. Mesmo que uma conta seja apagada manualmente na base de dados, dados em filas, logs, backups e fornecedores externos podem permanecer.
+
+**Ação necessária**
+Definir fluxo autenticado de exportação e eliminação, inventário de sistemas/fornecedores, retenções legais e prazos de backups. A eliminação deve tratar credenciais/revogações em fornecedores e documentar dados que têm de ser conservados. Não implementar eliminação de dados nesta fase sem aprovação explícita.
