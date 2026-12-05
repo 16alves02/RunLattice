@@ -28,6 +28,7 @@ describe("createInitialWorkflowExecutionState", () => {
 
     expect(state.currentNodeId).toBe("trigger-1");
     expect(state.executionContext).toEqual({ customerId: "customer-1", source: "manual", steps: {} });
+    if (!("continuations" in state)) throw new Error("Expected the initial continuation to be created.");
     expect(state.continuations.create.nodeId).toBe("trigger-1");
     expect(state.continuations.create.dedupeKey).toMatch(/^initial:/);
   });
