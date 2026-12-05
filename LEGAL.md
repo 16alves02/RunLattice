@@ -126,6 +126,12 @@ Não publicar nem reescrever a política final. Primeiro confirmar infraestrutur
 - O rascunho descreve uso profissional/empresarial, mas o modelo B2B/B2C e a eventual disponibilização a consumidores não foram confirmados pelo titular.
 - O texto está marcado “Draft only”; não foi demonstrado que esteja publicado nem ligado ao registo, à landing page e ao checkout. Manter ❓ até validar publicação e correspondência com produção.
 
+### Referências de enquadramento — Portugal/UE (para revisão jurídica)
+- RGPD: informação ao titular (artigos 12–14), bases de licitude (artigo 6), subcontratantes (artigo 28), transferências internacionais (capítulo V) e DPIA (artigo 35).
+- Cookies/armazenamento no terminal: Diretiva 2002/58/CE, artigo 5.º, n.º 3, e Lei portuguesa n.º 41/2004, artigo 5.º; confirmar redação nacional consolidada e aplicação concreta.
+- Se existir contratação B2C à distância: Diretiva 2011/83/UE e transposição portuguesa, incluindo informação pré-contratual, confirmação em suporte duradouro e botão inequívoco de obrigação de pagamento.
+- Nota: não exigir consentimento como base universal para todos os tratamentos; documentar a base correta por finalidade. A CNPD esclarece que a execução do contrato pode ser a base adequada para o tratamento necessário ao serviço.
+
 ## Ponto 2/18 — Termos, âmbito do serviço e responsabilidade
 
 **Veredicto: ❓ NÃO COMPROVADO**
