@@ -230,3 +230,22 @@ Um titular pode não conseguir obter uma cópia completa ou pedir eliminação d
 
 **Ação necessária**
 Definir fluxo autenticado de exportação e eliminação, inventário de sistemas/fornecedores, retenções legais e prazos de backups. A eliminação deve tratar credenciais/revogações em fornecedores e documentar dados que têm de ser conservados. Não implementar eliminação de dados nesta fase sem aprovação explícita.
+
+
+## Ponto 9/18 — Chamadas IA, dados enviados e utilização para treino
+
+**Veredicto: ❓ NÃO COMPROVADO (controlos técnicos parciais)**
+
+**Evidência**
+- .env.example define AI_ASSISTANT_ENABLED=false por defeito; a rota workflow-plan recusa pedidos se a variável não estiver explicitamente ativa.
+- src/app/api/ai/workflow-plan/route.ts envia o prompt escrito pelo utilizador e contexto de integrações para generateAICompletion. Não envia automaticamente o histórico completo do workflow, mas o utilizador pode inserir dados pessoais no prompt.
+- src/lib/ai-provider.ts envia systemPrompt/userPrompt para endpoints OpenAI, Anthropic ou Google Gemini.
+- BYOK permite ao administrador do workspace escolher provider/model e guardar chave cifrada; o código não define as opções de retenção/treino do fornecedor nem obtém prova de configuração de privacidade da conta do cliente.
+- O uso regista provider, model, estado e contagem de tokens; não foi encontrado armazenamento do texto do prompt em AiUsageEvent.
+- Os termos draft avisam para não enviar segredos, dados sensíveis ou informação confidencial; não foi demonstrado aviso equivalente no momento de introduzir o prompt.
+
+**Risco prático**
+Os prompts podem conter dados pessoais ou confidenciais e são enviados a terceiros. A chave BYOK não garante, por si, que o fornecedor não use dados para treino, retenção ou revisão humana; isso depende dos termos e configurações da conta do fornecedor.
+
+**Ação necessária**
+Manter IA desativada por defeito até confirmar contratos, settings de data use/training, retenção e transferências para cada provider; apresentar aviso antes do envio e documentar o que é enviado. Não ativar providers nem alterar configurações sem aprovação explícita.
