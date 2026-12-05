@@ -342,3 +342,20 @@ Adicionar auditoria automatizada adequada sem a tratar como certificação; exec
 
 **Ação necessária**
 Manter a ilustração identificada como ilustrativa. Antes de publicar logos, testemunhos, métricas ou resultados de clientes, obter autorização escrita e manter prova da origem. Confirmar preços no Stripe antes de checkout live.
+
+
+## Ponto 16/18 — Licenças de imagens, fontes, ícones, vídeo e áudio
+
+**Veredicto: ❓ NÃO COMPROVADO (inventário pequeno; proveniência não documentada)**
+
+**Evidência**
+- A árvore de main contém três versões SVG do logótipo RunLattice; não foram encontrados ficheiros de fotografia, vídeo, áudio ou fontes.
+- src/app/globals.css usa Arial/Helvetica/sans-serif do sistema.
+- package.json inclui lucide-react para ícones; a licença da dependência será verificada no ponto 17.
+- Não foi encontrado inventário de origem/autoria dos SVGs nem registo de autorização de terceiros.
+
+**Risco prático**
+Se algum SVG ou ícone tiver sido copiado de um recurso externo sem cumprir a licença/atribuição, o facto de o projeto ter LICENSE próprio não regulariza esse uso.
+
+**Ação necessária**
+Confirmar que os logótipos são originais e registar a origem/licença de qualquer recurso de terceiros. Manter lista de assets com autor, URL/origem, licença e prova de autorização.
