@@ -110,3 +110,21 @@ Um utilizador ou cliente pode não receber informação completa sobre dados env
 
 **Ação nesta fase**
 Não publicar nem reescrever a política final. Primeiro confirmar infraestrutura, fornecedores ativos, fluxos, retenção e países. Depois reconciliar o texto e disponibilizá-lo nos pontos de recolha/contratação.
+
+
+## Ponto 2/18 — Termos, âmbito do serviço e responsabilidade
+
+**Veredicto: ❓ NÃO COMPROVADO**
+
+**Evidência**
+- docs/TERMS-OF-SERVICE-DRAFT.md declara “Draft only. Not approved for publication or customer acceptance”.
+- A entidade contratante, morada, número de registo/NIF, contacto, lei aplicável e foro estão em placeholders.
+- A secção 12 não fixa exclusões/limites de responsabilidade; remete expressamente para revisão em função da entidade, tipo de cliente e direito português/UE.
+- A secção 7 descreve renovação automática, períodos mensal/anual, VAT, cancelamento e reembolsos, mas ordena não publicar até a configuração real estar pronta.
+- O texto distingue B2B/consumidor apenas como decisão pendente. A landing page observada não apresenta link para os termos.
+
+**Risco prático**
+Sem termos aprovados e acessíveis, não há prova das condições aceites pelo cliente, do âmbito real do serviço, dos limites de utilização, da suspensão, da exportação/cessação nem das condições de pagamento e cancelamento. Uma cláusula de responsabilidade excessiva ou incompatível com direitos imperativos pode não produzir o efeito pretendido.
+
+**Ação nesta fase**
+Manter o documento como rascunho. Confirmar entidade, mercados e B2B/B2C; fechar serviço realmente disponível, planos, renovação, cancelamento, reembolsos, suporte e tratamento de dados; submeter as cláusulas de responsabilidade e lei aplicável a revisão jurídica.
