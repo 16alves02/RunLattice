@@ -4,6 +4,14 @@
 > Estado: Fase 0 em curso. Última atualização: 2026-12-05.
 > Branch: `legal/audit-2026-12-05`. Base auditada: `main` (snapshot identificado por tree SHA `cc3a483f748b6446386cdb64797adf21aa308893`).
 
+
+## Enquadramento territorial confirmado pelo titular — 2026-12-05
+- **Mercados de referência:** Portugal e União Europeia (UE), conforme confirmação expressa do titular nesta conversa.
+- Esta confirmação define o âmbito geográfico inicial da auditoria; não confirma que o serviço esteja legalmente estabelecido, efetivamente comercializado ou acessível apenas nesses territórios.
+- **Lei aplicável, entidade responsável, público B2C/B2B, idade mínima e países de alojamento/transferência:** por confirmar em separado.
+- A análise deve considerar, conforme o produto e o papel efetivo de cada parte, RGPD, legislação portuguesa complementar, regras europeias de consumo e comércio eletrónico, e regras aplicáveis a comunicações eletrónicas/cookies. Não assumir que todas as normas se aplicam a todos os projetos da mesma forma.
+- Até confirmação do público e do modelo comercial, os veredictos relativos a DPA, termos de consumo, faturação e cancelamento mantêm-se condicionais.
+
 ## 1. Identificação e stack confirmada
 - Framework: Next.js 16 + React 19 + TypeScript.
 - Dados: PostgreSQL via Prisma 6; Redis/BullMQ para filas e execução de workers.
