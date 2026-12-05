@@ -312,3 +312,19 @@ O botão “Manage subscription” pode existir sem o portal estar configurado p
 
 **Ação necessária**
 Em modo Stripe test, criar subscrição, cancelar online, verificar portal, webhook, estado PostgreSQL e UI; confirmar email/recibo e data efetiva de fim. Não alterar portal nem subscrições sem aprovação explícita.
+
+
+## Ponto 14/18 — Acessibilidade automatizada e manual
+
+**Veredicto: ❓ NÃO COMPROVADO**
+
+**Evidência**
+- package.json/CI executam TypeScript, ESLint, Vitest e build; não foi identificado axe-core, jest-axe ou Lighthouse CI no workflow.
+- A página de registo usa labels associados aos inputs e mensagens role="alert", mas isso não demonstra cobertura de todos os fluxos.
+- Não foram executados testes manuais de teclado, foco visível, zoom/reflow, contraste, NVDA/VoiceOver ou leitor de ecrã móvel.
+
+**Risco prático**
+Problemas de navegação, foco, semântica, contraste ou anúncios de estado podem impedir pessoas com deficiência de criar conta, configurar workflows ou gerir pagamentos.
+
+**Ação necessária**
+Adicionar auditoria automatizada adequada sem a tratar como certificação; executar testes manuais por fluxo e browser/leitor de ecrã. Não instalar dependências nesta fase sem aprovação.
