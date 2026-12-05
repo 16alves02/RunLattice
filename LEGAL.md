@@ -275,3 +275,22 @@ Manter a distinção entre descrever funcionalidades de segurança e alegar cert
 
 **Limite**
 N/A significa apenas que não foi encontrada promessa pública de SLA. Se forem anunciados uptime, suporte prioritário ou recuperação garantida, será necessário demonstrar monitorização, backups testados, status e capacidade operacional.
+
+
+## Ponto 12/18 — Informação prévia de faturação recorrente e confirmação
+
+**Veredicto: ❌ FALHA**
+
+**Evidência**
+- src/app/billing/page.tsx apresenta preços fixos em código: €11,99/€34,99/€99,99 por mês e equivalentes anuais, e indica trial de 14 dias.
+- src/app/api/billing/route.ts cria Checkout em mode="subscription", recolhe método de pagamento sempre e configura trial_period_days:14; quando o trial termina, a subscrição pode começar a cobrar automaticamente.
+- O mesmo route usa IDs de preço Stripe vindos de variáveis de ambiente, mas não consulta/compara o valor e a moeda desses Price IDs com os valores hardcoded que a página mostra.
+- A página não apresenta junto do botão de compra um aviso claro de renovação automática, preço após o trial, data de início da cobrança, frequência e cancelamento.
+- docs/TERMS-OF-SERVICE-DRAFT.md contém cláusula de renovação automática, mas está marcado como não aprovado/não publicável.
+- src/lib/email.ts só implementa emails de verificação e reset de password. O webhook billing atualiza estado/eventos, mas não envia confirmação contratual de subscrição. Emails Stripe podem existir no dashboard, mas não foram verificados.
+
+**Risco prático**
+O cliente pode iniciar um trial com cartão e não perceber com clareza quando começa a cobrança, quanto será cobrado e como evitar a renovação. Se o Price ID no Stripe divergir do preço hardcoded, pode existir diferença entre o preço apresentado e o efetivamente cobrado.
+
+**Ação necessária**
+Antes de ativar checkout live: sincronizar os preços apresentados com os Price IDs reais; mostrar preço total, intervalo, trial, primeira data/valor de cobrança, renovação automática e cancelamento imediatamente antes do botão final; enviar confirmação duradoura em email e testar todos os cenários. Não alterar checkout/pagamentos sem aprovação explícita.
