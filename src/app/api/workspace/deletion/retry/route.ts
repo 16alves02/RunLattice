@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getRequestWorkspace } from "@/lib/workspace";
 import { prisma } from "@/lib/prisma";
 import { readBoundedJsonRequest } from "@/lib/read-bounded-body";
 
 export async function POST(request: Request) {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  if (!session.user.twoFactorEnabled) return NextResponse.json({ error: "Two-factor authentication setup is required." }, { status: 403 });
+  const access = await getRequestWorkspace(request);
+  if (access.response) return access.response;
 
   const body = await readBoundedJsonRequest(request, 4_096);
   if (!body.ok || !body.value || typeof body.value !== "object" || Array.isArray(body.value)) {
@@ -16,12 +15,10 @@ export async function POST(request: Request) {
   if (typeof organizationId !== "string" || !organizationId) {
     return NextResponse.json({ error: "Workspace identifier is required." }, { status: 400 });
   }
-
-  const membership = await prisma.member.findFirst({
-    where: { organizationId, userId: session.user.id },
-    select: { role: true },
-  });
-  if (!membership || !membership.role.split(",").some((role) => role.trim() === "owner")) {
+  if (organizationId !== access.context.organizationId) {
+    return NextResponse.json({ error: "The active workspace changed. Reload settings before retrying deletion." }, { status: 409 });
+  }
+  if (!access.context.role.split(",").some((role) => role.trim() === "owner")) {
     return NextResponse.json({ error: "Only a workspace owner can retry deletion." }, { status: 403 });
   }
 
@@ -29,7 +26,7 @@ export async function POST(request: Request) {
     const result = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
       const currentMembership = await transaction.member.findFirst({
-        where: { organizationId, userId: session.user.id },
+        where: { organizationId, userId: access.context.userId },
         select: { role: true },
       });
       if (!currentMembership || !currentMembership.role.split(",").some((role) => role.trim() === "owner")) return false;
