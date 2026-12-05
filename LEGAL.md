@@ -120,6 +120,12 @@ Um utilizador ou cliente pode não receber informação completa sobre dados env
 Não publicar nem reescrever a política final. Primeiro confirmar infraestrutura, fornecedores ativos, fluxos, retenção e países. Depois reconciliar o texto e disponibilizá-lo nos pontos de recolha/contratação.
 
 
+### Revisão complementar do ponto 1 — Portugal/UE e informação ainda não validada
+- Âmbito territorial confirmado pelo titular: Portugal e UE. A política mantém campos em aberto para entidade responsável, morada, email de privacidade, períodos de conservação e transferências.
+- O rascunho identifica Supabase (região EU West/Ireland), Railway (Redis em região dos EUA), Resend, Stripe e fornecedores IA opcionais. Estes dados são afirmações do rascunho e ainda carecem de confirmação nos painéis/contratos atuais.
+- O rascunho descreve uso profissional/empresarial, mas o modelo B2B/B2C e a eventual disponibilização a consumidores não foram confirmados pelo titular.
+- O texto está marcado “Draft only”; não foi demonstrado que esteja publicado nem ligado ao registo, à landing page e ao checkout. Manter ❓ até validar publicação e correspondência com produção.
+
 ## Ponto 2/18 — Termos, âmbito do serviço e responsabilidade
 
 **Veredicto: ❓ NÃO COMPROVADO**
