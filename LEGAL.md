@@ -196,3 +196,19 @@ Um cliente empresarial pode introduzir dados pessoais de trabalhadores, clientes
 
 **Ação necessária**
 Confirmar B2B/B2C. Se B2B, finalizar, aprovar e disponibilizar o DPA antes de ativar processamento para clientes; completar anexos com regiões e subprocessadores reais.
+
+
+## Ponto 7/18 — Lista pública de subprocessadores
+
+**Veredicto: ❌ FALHA**
+
+**Evidência**
+- A árvore completa de main não contém página pública ou ficheiro destinado a publicação como lista de subprocessadores.
+- docs/DATA-PROCESSING-AGREEMENT-DRAFT.md contém uma tabela interna no Anexo B, mas está incompleta, assinalada para verificação e não é uma lista pública.
+- Fornecedores identificados no código incluem Railway/infra PostgreSQL e Redis, Resend, Stripe, Plausible, Google, Slack e providers de IA quando ativados. Entidades legais, serviços exatos, regiões e subprocessadores próprios ainda não estão confirmados.
+
+**Risco prático**
+Clientes não conseguem saber, num local único e atualizado, que fornecedores podem receber dados, para que finalidade e em que regiões. O anexo contratual incompleto não resolve a transparência pública.
+
+**Ação necessária**
+Criar lista pública versionada apenas depois de confirmar fornecedores ativos, entidades legais, serviços, finalidades, regiões e links para DPAs/subprocessadores de cada fornecedor.
