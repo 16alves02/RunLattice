@@ -262,3 +262,16 @@ Manter IA desativada por defeito até confirmar contratos, settings de data use/
 
 **Limite**
 Manter a distinção entre descrever funcionalidades de segurança e alegar certificação. Qualquer badge futuro exige certificado válido, âmbito, entidade certificadora e data de validade verificáveis.
+
+
+## Ponto 11/18 — Promessas de uptime/suporte vs. monitorização e backups
+
+**Veredicto: ⚪ N/A (sem SLA/uptime prometido no texto revisto)**
+
+**Evidência**
+- docs/TERMS-OF-SERVICE-DRAFT.md, secção 9, diz que o serviço está em evolução e que não há compromisso de uptime ou tempo de resposta salvo SLA escrito separado.
+- A landing page identifica o produto como Early access e não publica percentagem de uptime nem tempos de suporte.
+- Existem endpoints/infra de health e workers, mas não foram consultados painéis de monitorização, backups, incidentes, RTO/RPO ou status page.
+
+**Limite**
+N/A significa apenas que não foi encontrada promessa pública de SLA. Se forem anunciados uptime, suporte prioritário ou recuperação garantida, será necessário demonstrar monitorização, backups testados, status e capacidade operacional.
