@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getRequestWorkspace } from "@/lib/workspace";
 import { prisma } from "@/lib/prisma";
 import { attestManualCredentialRevocation } from "@/lib/workspace-deletion";
 import { readBoundedJsonRequest } from "@/lib/read-bounded-body";
 
 export async function POST(request: Request) {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  if (!session.user.twoFactorEnabled) {
-    return NextResponse.json({ error: "Two-factor authentication setup is required.", code: "MFA_REQUIRED" }, { status: 403 });
-  }
+  const access = await getRequestWorkspace(request);
+  if (access.response) return access.response;
 
   const body = await readBoundedJsonRequest(request, 4_096);
   if (!body.ok || !body.value || typeof body.value !== "object" || Array.isArray(body.value)) {
@@ -21,12 +18,15 @@ export async function POST(request: Request) {
     || input.confirmation !== "I_HAVE_REVOKED_THIS_CREDENTIAL") {
     return NextResponse.json({ error: "Workspace, credential and explicit revocation confirmation are required." }, { status: 400 });
   }
+  if (input.organizationId !== access.context.organizationId) {
+    return NextResponse.json({ error: "The active workspace changed. Reload settings before confirming credential revocation." }, { status: 409 });
+  }
 
   try {
     const result = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.organizationId as string}, 0))`;
       const currentMembership = await transaction.member.findFirst({
-        where: { organizationId: input.organizationId as string, userId: session.user.id },
+        where: { organizationId: input.organizationId as string, userId: access.context.userId },
         select: { role: true },
       });
       if (!currentMembership || !currentMembership.role.split(",").some((role) => role.trim() === "owner")) {
