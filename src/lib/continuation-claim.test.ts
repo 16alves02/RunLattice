@@ -71,8 +71,8 @@ describe("claimWorkflowContinuation", () => {
     })).rejects.toThrow("Continuation state changed while acquiring the run lease.");
 
     expect(executeRaw).toHaveBeenCalledTimes(2);
-    expect(executeRaw.mock.calls[0][0]).toContain("SET \"status\" = 'RUNNING'");
-    expect(executeRaw.mock.calls[1][0]).toContain("SET \"status\" = 'CLAIMED'");
+    expect(executeRaw.mock.calls[0][0].join("")).toContain("SET \"status\" = 'RUNNING'");
+    expect(executeRaw.mock.calls[1][0].join("")).toContain("SET \"status\" = 'CLAIMED'");
     // PostgreSQL rolls back the run lease update when the transaction callback throws.
     expect(database.$transaction).toHaveBeenCalledOnce();
   });
@@ -187,10 +187,10 @@ describe("claimWorkflowContinuation", () => {
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
     expect(executeRaw).toHaveBeenCalledTimes(2);
-    expect(executeRaw.mock.calls[0][0]).toContain("CANCELLED");
-    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
-    expect(executeRaw.mock.calls[1][0]).toContain('"completedAt"');
-    expect(executeRaw.mock.calls[1][0]).toContain('"claimToken" = NULL');
+    expect(executeRaw.mock.calls[0][0].join("")).toContain("CANCELLED");
+    expect(executeRaw.mock.calls[1][0].join("")).toContain("FAILED");
+    expect(executeRaw.mock.calls[1][0].join("")).toContain('"completedAt"');
+    expect(executeRaw.mock.calls[1][0].join("")).toContain('"claimToken" = NULL');
   });
 
 
@@ -214,7 +214,7 @@ describe("claimWorkflowContinuation", () => {
       continuationId: "continuation-1",
       leaseToken: "lease-1",
       now,
-    })).rejects.toThrow("inactive workflow cancellation could not be persisted atomically");
+    })).rejects.toThrow("inactive or detached workflow cancellation could not be persisted atomically");
 
     expect(executeRaw).toHaveBeenCalledTimes(2);
   });
@@ -242,8 +242,8 @@ describe("claimWorkflowContinuation", () => {
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
     expect(executeRaw).toHaveBeenCalledTimes(2);
-    expect(executeRaw.mock.calls[0][0]).toContain("CANCELLED");
-    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
+    expect(executeRaw.mock.calls[0][0].join("")).toContain("CANCELLED");
+    expect(executeRaw.mock.calls[1][0].join("")).toContain("FAILED");
   });
 
   it("fails and finalizes a dispatched continuation when the queued run has no cursor", async () => {
@@ -269,9 +269,9 @@ describe("claimWorkflowContinuation", () => {
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
     expect(executeRaw).toHaveBeenCalledTimes(2);
-    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
-    expect(executeRaw.mock.calls[1][0]).toContain('"completedAt"');
-    expect(executeRaw.mock.calls[1][0]).toContain('"claimToken" = NULL');
+    expect(executeRaw.mock.calls[1][0].join("")).toContain("FAILED");
+    expect(executeRaw.mock.calls[1][0].join("")).toContain('"completedAt"');
+    expect(executeRaw.mock.calls[1][0].join("")).toContain('"claimToken" = NULL');
   });
 
   it("fails an obsolete continuation but preserves a queued run with a valid cursor continuation", async () => {
@@ -299,9 +299,9 @@ describe("claimWorkflowContinuation", () => {
 
     expect(queryRaw).toHaveBeenCalledTimes(5);
     expect(executeRaw).toHaveBeenCalledOnce();
-    expect(executeRaw.mock.calls[0][0]).toContain("FAILED");
-    expect(executeRaw.mock.calls[0][0]).toContain('"completedAt"');
-    expect(executeRaw.mock.calls[0][0]).toContain('"claimToken" = NULL');
+    expect(executeRaw.mock.calls[0][0].join("")).toContain("FAILED");
+    expect(executeRaw.mock.calls[0][0].join("")).toContain('"completedAt"');
+    expect(executeRaw.mock.calls[0][0].join("")).toContain('"claimToken" = NULL');
   });
 
   it("fails a queued run that has no continuation for its persisted cursor", async () => {
@@ -329,7 +329,7 @@ describe("claimWorkflowContinuation", () => {
 
     expect(queryRaw).toHaveBeenCalledTimes(5);
     expect(executeRaw).toHaveBeenCalledTimes(2);
-    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
+    expect(executeRaw.mock.calls[1][0].join("")).toContain("FAILED");
   });
 
 
@@ -356,9 +356,9 @@ describe("claimWorkflowContinuation", () => {
     })).resolves.toEqual({ claimed: false, reason: "not_ready" });
 
     expect(executeRaw).toHaveBeenCalledTimes(2);
-    expect(executeRaw.mock.calls[0][0]).toContain("CANCELLED");
-    expect(executeRaw.mock.calls[1][0]).toContain("FAILED");
-    expect(executeRaw.mock.calls[1][0]).toContain('"completedAt"');
+    expect(executeRaw.mock.calls[0][0].join("")).toContain("CANCELLED");
+    expect(executeRaw.mock.calls[1][0].join("")).toContain("FAILED");
+    expect(executeRaw.mock.calls[1][0].join("")).toContain('"completedAt"');
   });
 
   it("applies the downgraded free-plan concurrency limit inside the workspace lock", async () => {
