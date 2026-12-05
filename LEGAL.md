@@ -294,3 +294,21 @@ O cliente pode iniciar um trial com cartão e não perceber com clareza quando c
 
 **Ação necessária**
 Antes de ativar checkout live: sincronizar os preços apresentados com os Price IDs reais; mostrar preço total, intervalo, trial, primeira data/valor de cobrança, renovação automática e cancelamento imediatamente antes do botão final; enviar confirmação duradoura em email e testar todos os cenários. Não alterar checkout/pagamentos sem aprovação explícita.
+
+
+## Ponto 13/18 — Cancelamento online, estado do fornecedor/BD e confirmação
+
+**Veredicto: ❓ NÃO COMPROVADO (fluxo técnico parcial)**
+
+**Evidência**
+- src/app/api/billing/route.ts cria sessão Stripe Billing Portal para o customer e devolve URL; src/components/billing-actions.tsx apresenta “Manage subscription” quando existe customer.
+- src/lib/billing.ts sincroniza status, currentPeriodEnd e cancelAtPeriodEnd da subscrição Stripe para PostgreSQL.
+- O webhook trata customer.subscription.updated/deleted e invoice.payment_failed, validando assinatura e deduplicando eventos.
+- A configuração efetiva do Stripe Billing Portal (se permite cancelamento, se exige contacto, se oculta opções) está no Dashboard e não foi consultada.
+- Não foi executado cancelamento de teste de ponta a ponta. Não foi identificada confirmação de cancelamento por email enviada pela própria app.
+
+**Risco prático**
+O botão “Manage subscription” pode existir sem o portal estar configurado para permitir cancelamento simples. Se o webhook falhar ou a sincronização não ocorrer, o estado mostrado na app pode divergir do estado Stripe.
+
+**Ação necessária**
+Em modo Stripe test, criar subscrição, cancelar online, verificar portal, webhook, estado PostgreSQL e UI; confirmar email/recibo e data efetiva de fim. Não alterar portal nem subscrições sem aprovação explícita.
