@@ -377,3 +377,16 @@ A distribuição de binários com componentes LGPL pode exigir avisos, acesso ao
 
 **Ação necessária**
 Gerar SBOM e notices a partir do build real Linux/produção; identificar o pacote sharp-libvips efetivamente distribuído; incluir LGPL/CC-BY e notices exigidos; confirmar se a app distribui os binários ou apenas usa ferramentas de build. Não instalar scanners/dependências sem aprovação.
+
+
+## Ponto 18/18 — Emails de marketing, opt-in e unsubscribe
+
+**Veredicto: ⚪ N/A (emails transacionais identificados; marketing não encontrado)**
+
+**Evidência**
+- src/lib/email.ts implementa emails transacionais de verificação de conta e recuperação de password através de Resend.
+- Não foi identificado fluxo de newsletter, campanhas, segmentação comercial ou lista de marketing.
+- Não foi identificado mecanismo de opt-in/unsubscribe para marketing; não é necessário se não forem enviados emails promocionais.
+
+**Limite**
+N/A mantém-se enquanto Resend for usado apenas para mensagens estritamente transacionais. Se forem adicionadas campanhas, será necessário opt-in separado, registo de prova e unsubscribe funcional em cada mensagem.
