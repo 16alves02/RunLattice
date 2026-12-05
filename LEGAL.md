@@ -62,3 +62,33 @@ Não tenho acesso aos painéis Railway, Supabase, Stripe, Resend, Plausible, Goo
 
 ## 7. Pontos de auditoria
 Os 18 pontos serão preenchidos pela ordem pedida, com veredicto, evidência, correção permitida e teste. Nenhuma cláusula legal será considerada publicada ou validada sem aprovação do responsável e revisão jurídica.
+
+## 8. Fase 0 — verificação aprofundada do código (2026-12-05)
+
+### Schema e fluxos confirmados
+- prisma/schema.prisma contém User (nome, email, verificação, imagem, datas), Session (token, expiração, IP, user-agent, userId, organização ativa), Account (identificadores de provider, access/refresh/id tokens, scope e campo password), TwoFactor (secret, backupCodes, falhas e bloqueio) e Verification (identifier, value, expiração).
+- Workspaces: Organization (nome, slug, logo, metadata), Member (papel e relações) e Invitation (email, papel, estado, expiração).
+- Workflow.definition, descrições, triggers e webhookSecretCiphertext. WorkflowRun.input/output/error e WorkflowRunStep.result/error podem conter dados pessoais ou segredos inseridos pelo cliente; o schema não classifica esses payloads nem estabelece prazos próprios.
+- Integrações: IntegrationConnection.credentialsCiphertext, AIProviderCredential.secretCiphertext, estados OAuth Google/Slack e GoogleOAuthState.codeVerifierCiphertext.
+- AiUsageEvent guarda provider/model/status/billing/tokens; a chamada externa de IA pode receber prompts e contexto do workflow. O conteúdo efetivo e a política de retenção do provider têm de ser confirmados no fluxo/configuração.
+- Faturação: IDs Stripe de customer/subscription/price, plano, estado, período, cancelamento e eventos Stripe. Não há evidência no schema de armazenamento de números completos de cartão.
+- src/components/cookie-consent.tsx usa localStorage com escolha binária accepted/rejected e só injeta Plausible após accepted. Os botões usam btn-quiet e btn-primary; igualdade visual carece de teste renderizado. Não há prova de categorias granulares ou registo de versão/data da escolha.
+- src/app/layout.tsx define lang="en". A landing page tem apenas copyright/early access no rodapé; não foram encontrados links legais no JSX dessa página.
+- src/app/billing/page.tsx apresenta preços mensais/anuais, 14 dias de trial e limites descritos como valores iniciais a calibrar. O texto chama-lhes propostas comerciais e o checkout só aparece quando variáveis Stripe estão configuradas. Checkout real, confirmação por email e cancelamento devem ser verificados em ambiente de teste.
+
+### Terceiros e fluxos confirmados no código
+- Resend: src/lib/email.ts envia endereço, assunto e texto para api.resend.com quando RESEND_API_KEY e EMAIL_FROM estão definidos.
+- Stripe: src/lib/stripe.ts usa API Stripe; live mode exige STRIPE_LIVE_MODE_ENABLED=true além de chave live.
+- Plausible: script externo plausible.io, condicionado a aceitação no componente.
+- Google/Slack: integrações OAuth e APIs em src/lib/google-oauth.ts, google-sheets.ts, gmail-message.ts, slack-oauth.ts e slack-message.ts.
+- Provedores de IA: OpenAI/Anthropic/Google AI podem receber prompts/contexto se o recurso for ativado. A ativação e região de cada provider não foram verificadas.
+- PostgreSQL/Redis e alojamento: código/schema confirmam dependência de PostgreSQL e BullMQ/Redis; não comprovam região, DPA ou backups em produção. A política draft refere Supabase e Railway Redis em região US; reconciliar com painéis e infraestrutura efetivamente ligada.
+
+### Pendências concretas da Fase 0
+1. Confirmar no Railway/Supabase infraestrutura ativa, regiões de Postgres/Redis, backups, logs, retenção e contratos.
+2. Inspecionar fluxos completos de signup, password reset, OAuth, AI, integrações, Stripe checkout/portal/webhooks e exportação/eliminação de conta.
+3. Confirmar se política, termos e DPA estão acessíveis a partir do site e do registo/checkout.
+4. Fixar retenções por tabela, filas, logs, emails, dados de IA, integrações e backups.
+5. Confirmar países e natureza B2B/B2C antes de fechar termos, IVA, cancelamento, informação pré-contratual e regras de marketing.
+
+**Estado da Fase 0:** inventário de schema e principais fornecedores substancialmente aprofundado; configuração de produção, retenções e contratos continuam não comprovados. Não atribuir ainda pontuação nem veredicto aos 18 pontos.
