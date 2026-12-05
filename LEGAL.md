@@ -179,3 +179,20 @@ Um script ou pedido externo não identificado pode transmitir identificadores/IP
 
 **Ação necessária**
 Teste manual com perfil limpo: Network + Application/Storage antes da escolha, após rejeitar e após aceitar; exportar HAR sem credenciais e verificar scripts, cookies, localStorage e requests. Não marcar como conforme até esse teste.
+
+
+## Ponto 6/18 — DPA para clientes empresariais
+
+**Veredicto: ❓ NÃO COMPROVADO (documento-modelo existe, execução não provada)**
+
+**Evidência**
+- docs/DATA-PROCESSING-AGREEMENT-DRAFT.md declara que não é um acordo assinado nem juridicamente aprovado.
+- Identidade e morada do processador, contactos, autorização de subprocessadores, regiões, retenções e medidas técnicas estão por completar.
+- O próprio rascunho exige que o DPA esteja disponível antes de tratar dados pessoais em nome do cliente.
+- Os planos Teams/Business e o modelo Organization/Member indicam utilização por equipas, mas o responsável ainda não confirmou se aceita clientes empresariais.
+
+**Risco prático**
+Um cliente empresarial pode introduzir dados pessoais de trabalhadores, clientes ou fornecedores sem acordo de tratamento completo e executável, deixando indefinidas instruções, subprocessadores, transferências, incidentes, auditorias e eliminação.
+
+**Ação necessária**
+Confirmar B2B/B2C. Se B2B, finalizar, aprovar e disponibilizar o DPA antes de ativar processamento para clientes; completar anexos com regiões e subprocessadores reais.
