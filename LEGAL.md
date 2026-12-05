@@ -359,3 +359,21 @@ Se algum SVG ou ícone tiver sido copiado de um recurso externo sem cumprir a li
 
 **Ação necessária**
 Confirmar que os logótipos são originais e registar a origem/licença de qualquer recurso de terceiros. Manter lista de assets com autor, URL/origem, licença e prova de autorização.
+
+
+## Ponto 17/18 — Licenças de dependências diretas e transitivas
+
+**Veredicto: ❓ NÃO COMPROVADO (inventário lockfile concluído; obrigações de distribuição por fechar)**
+
+**Evidência**
+- package-lock.json v3 contém 572 entradas incluindo raiz; 571 dependências com campo de licença preenchido.
+- Predominam MIT, ISC, Apache-2.0, BSD, BlueOak, MPL-2.0 e outras licenças permissivas/recíprocas.
+- Existem pacotes opcionais @img/sharp-libvips-* com LGPL-3.0-or-later e variantes com expressões combinadas Apache-2.0 AND LGPL-3.0-or-later; sharp é dependência direta de produção e a plataforma de deploy pode instalar um binário libvips específico.
+- caniuse-lite declara CC-BY-4.0, que exige atribuição nos termos da licença.
+- Não foram encontrados identificadores GPL-3/AGPL/SSPL nem campos de licença em falta no lockfile. O lockfile não substitui a leitura dos textos de licença nem prova o que é incluído no bundle final.
+
+**Risco prático**
+A distribuição de binários com componentes LGPL pode exigir avisos, acesso ao texto de licença e cumprimento de condições de relinking/fornecimento de fonte correspondente. A atribuição CC-BY também não pode ser ignorada. Não é uma conclusão de incompatibilidade; é uma obrigação a validar.
+
+**Ação necessária**
+Gerar SBOM e notices a partir do build real Linux/produção; identificar o pacote sharp-libvips efetivamente distribuído; incluir LGPL/CC-BY e notices exigidos; confirmar se a app distribui os binários ou apenas usa ferramentas de build. Não instalar scanners/dependências sem aprovação.
