@@ -249,3 +249,16 @@ Os prompts podem conter dados pessoais ou confidenciais e são enviados a tercei
 
 **Ação necessária**
 Manter IA desativada por defeito até confirmar contratos, settings de data use/training, retenção e transferências para cada provider; apresentar aviso antes do envio e documentar o que é enviado. Não ativar providers nem alterar configurações sem aprovação explícita.
+
+
+## Ponto 10/18 — Certificações, badges e claims de conformidade
+
+**Veredicto: ⚪ N/A (sem certificação formal identificada)**
+
+**Evidência**
+- A landing page usa um ícone ShieldCheck e o texto “Workspace security”, mas não declara SOC 2, ISO 27001, HIPAA, certificação RGPD ou selo de auditoria independente.
+- Não foram encontrados logótipos de certificação ou badges de conformidade no JSX/metadata da landing page revistos.
+- Os rascunhos descrevem controlos técnicos como RLS, AES-256-GCM e webhook signing, mas exigem validação em produção e não são certificações.
+
+**Limite**
+Manter a distinção entre descrever funcionalidades de segurança e alegar certificação. Qualquer badge futuro exige certificado válido, âmbito, entidade certificadora e data de validade verificáveis.
