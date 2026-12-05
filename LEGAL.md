@@ -145,3 +145,20 @@ Não há prova técnica de que o utilizador recebeu e aceitou uma versão espec�
 
 **Ação necessária**
 Adicionar checkbox desmarcada por defeito, links para versões publicadas e bloqueio no servidor/API de registo, com registo imutável de userId, versão/document hash, timestamp e origem. Não implementar ainda: alterar o fluxo de registo exige aprovação explícita do responsável.
+
+
+## Ponto 4/18 — Escolha de cookies/analytics, rejeição equivalente e revisão
+
+**Veredicto: ❌ FALHA PARCIAL**
+
+**Evidência**
+- src/components/cookie-consent.tsx não injeta Plausible antes de a escolha ser accepted; a escolha é guardada em localStorage e pode ser revista através do botão “Privacy settings”.
+- A rejeição usa className="btn btn-quiet" e a aceitação usa className="btn btn-primary".
+- src/app/globals.css define btn-primary com fundo preenchido e cor de destaque, enquanto btn-quiet tem background transparente. A rejeição tem, portanto, menor destaque visual do que a aceitação.
+- A escolha persiste localmente como accepted/rejected; não existe registo de versão/data no servidor. A revisão é possível, mas não há categorias granulares.
+
+**Risco prático**
+A apresentação pode induzir mais pessoas a aceitar analytics do que escolher rejeitar. A preferência é revisível, mas a interface não oferece escolhas com destaque equivalente.
+
+**Ação necessária**
+Dar aos botões “Rejeitar opcionais” e “Aceitar analytics” dimensões, contraste e hierarquia equivalentes; manter ambos igualmente acessíveis em mobile. Confirmar no teste de rede que a rejeição impede o carregamento de Plausible. Alteração visual/consentimento fica pendente de aprovação antes de modificar o fluxo.
