@@ -78,7 +78,7 @@ describe("consumeWorkflowContinuationBatch", () => {
   });
 
   it("archives malformed messages for inspection instead of deleting them", async () => {
-    const { database } = createDatabase(
+    const { database, queryRaw } = createDatabase(
       [{ msg_id: 14 as unknown as bigint, message: { continuationId: 7 } }],
       [[{ archived: true }]],
     );
