@@ -194,12 +194,14 @@ async function getGoogleAccessToken(connectionId: string, organizationId: string
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
     if (!clientId || !clientSecret) throw new Error("Google OAuth client credentials are not configured on the worker.");
+    const refreshToken = latest.credentials.refreshToken;
+    if (typeof refreshToken !== "string" || !refreshToken) throw new Error("Google refresh token is missing; reconnect this Google account.");
     let response: Response;
     try {
       response = await fetch("https://oauth2.googleapis.com/token", {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: latest.credentials.refreshToken, grant_type: "refresh_token" }),
+        body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: "refresh_token" }),
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
@@ -978,8 +980,6 @@ async function consumePgmqContinuations() {
   if (!pgmqExecutionEnabled || !pgmqReady) return;
   try {
     const result = await consumeWorkflowContinuationBatch(prisma, {
-      batchSize: 1,
-      visibilityTimeoutSeconds: 120,
       execute: (continuationId) => executeWorkflowContinuation(prisma, {
         continuationId,
         leaseToken: randomUUID(),
@@ -991,6 +991,9 @@ async function consumePgmqContinuations() {
           ? toPersistableHttpActionResult(result as { httpStatus: number; responseValue?: string | number | boolean | null })
           : (result && typeof result === "object" ? result : {}) as Prisma.InputJsonValue,
       }),
+    }, {
+      batchSize: 1,
+      visibilityTimeoutSeconds: 120,
     });
     if (result.acknowledged > 0 || result.deferred > 0) {
       console.info(`[worker] PGMQ batch read=${result.read} acknowledged=${result.acknowledged} deferred=${result.deferred}`);
