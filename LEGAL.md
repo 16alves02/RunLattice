@@ -162,3 +162,20 @@ A apresentação pode induzir mais pessoas a aceitar analytics do que escolher r
 
 **Ação necessária**
 Dar aos botões “Rejeitar opcionais” e “Aceitar analytics” dimensões, contraste e hierarquia equivalentes; manter ambos igualmente acessíveis em mobile. Confirmar no teste de rede que a rejeição impede o carregamento de Plausible. Alteração visual/consentimento fica pendente de aprovação antes de modificar o fluxo.
+
+
+## Ponto 5/18 — Ausência de trackers antes de consentimento
+
+**Veredicto: ❓ NÃO COMPROVADO (implementação de código parcialmente favorável)**
+
+**Evidência**
+- src/components/cookie-consent.tsx só cria o script Plausible quando consent === "accepted"; a escolha rejected não o injeta.
+- src/app/layout.tsx inclui CookieConsent, e a landing page observada não contém outros scripts de analytics no JSX.
+- O código não prova o tráfego efetivo do browser, tags adicionadas por configuração de produção, cookies de infraestrutura ou pedidos disparados por terceiros.
+- Não foi executada captura de rede antes da escolha, após rejeitar e após aceitar; também não foi inspecionado o armazenamento/cookies reais do browser.
+
+**Risco prático**
+Um script ou pedido externo não identificado pode transmitir identificadores/IP antes da escolha. O código de consentimento, isoladamente, não demonstra o comportamento do deployment.
+
+**Ação necessária**
+Teste manual com perfil limpo: Network + Application/Storage antes da escolha, após rejeitar e após aceitar; exportar HAR sem credenciais e verificar scripts, cookies, localStorage e requests. Não marcar como conforme até esse teste.
