@@ -18,7 +18,9 @@ interface BullMqQueueCounts {
  */
 export async function assertBullMqWorkflowQueueDrained(queue: BullMqQueueCounts): Promise<void> {
   const counts = await queue.getJobCounts(...PENDING_BULLMQ_STATES);
-  const pending = Object.entries(counts).filter(([, count]) => count > 0);
+  const pending = PENDING_BULLMQ_STATES
+    .map((state) => [state, counts[state] ?? 0] as const)
+    .filter(([, count]) => count > 0);
   if (pending.length > 0) {
     const summary = pending.map(([state, count]) => `${state}=${count}`).join(", ");
     throw new Error(
