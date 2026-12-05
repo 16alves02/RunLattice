@@ -113,7 +113,8 @@ export async function consumeWorkflowContinuationBatch(
       continue;
     }
 
-    if (result.status === "completed" || result.status === "failed" || result.reason === "not_found") {
+    if (result.status === "completed" || result.status === "failed"
+      || (result.status === "skipped" && result.reason === "not_found")) {
       await acknowledgeMessage(database, message.msg_id);
       acknowledged += 1;
       continue;
