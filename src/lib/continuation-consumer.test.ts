@@ -55,7 +55,7 @@ describe("consumeWorkflowContinuationBatch", () => {
     const result = await consumeWorkflowContinuationBatch(database as never, { execute });
 
     expect(result).toEqual({ read: 1, acknowledged: 0, deferred: 0 });
-    expect(queryRaw.mock.calls[0][0]).toContain("SELECT msg_id, read_ct, message");
+    expect(queryRaw.mock.calls[0][0].join("")).toContain("SELECT msg_id, read_ct, message");
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("delivered repeatedly"), {
       continuationId: "continuation-repeated",
       readCount: CONTINUATION_REDELIVERY_WARNING_COUNT,
@@ -87,7 +87,7 @@ describe("consumeWorkflowContinuationBatch", () => {
     const result = await consumeWorkflowContinuationBatch(database as never, { execute });
 
     expect(result).toEqual({ read: 1, acknowledged: 1, deferred: 0 });
-    expect(queryRaw.mock.calls[1][0]).toContain("pgmq.archive");
+    expect(queryRaw.mock.calls[1][0].join("")).toContain("pgmq.archive");
     expect(execute).not.toHaveBeenCalled();
   });
 
