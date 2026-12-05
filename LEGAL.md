@@ -128,3 +128,20 @@ Sem termos aprovados e acessíveis, não há prova das condições aceites pelo 
 
 **Ação nesta fase**
 Manter o documento como rascunho. Confirmar entidade, mercados e B2B/B2C; fechar serviço realmente disponível, planos, renovação, cancelamento, reembolsos, suporte e tratamento de dados; submeter as cláusulas de responsabilidade e lei aplicável a revisão jurídica.
+
+
+## Ponto 3/18 — Aceitação expressa, prova e versão dos termos
+
+**Veredicto: ❌ FALHA**
+
+**Evidência**
+- src/app/sign-up/page.tsx apresenta apenas nome, email e password; não contém checkbox nem ligação para Termos/Política antes de criar conta.
+- O submit chama authClient.signUp.email() e cria workspace sem enviar versão dos termos, timestamp de aceitação ou identificador da política.
+- prisma/schema.prisma não contém modelo/campo de aceitação de termos, versão, data/hora ou prova de consentimento.
+- Better Auth autentica a conta, mas a configuração em src/lib/auth.ts não acrescenta enforcement de aceitação contratual.
+
+**Risco prático**
+Não há prova técnica de que o utilizador recebeu e aceitou uma versão específica dos termos antes da criação da conta. Em caso de disputa, não existe no modelo analisado um registo fiável de versão e momento de aceitação.
+
+**Ação necessária**
+Adicionar checkbox desmarcada por defeito, links para versões publicadas e bloqueio no servidor/API de registo, com registo imutável de userId, versão/document hash, timestamp e origem. Não implementar ainda: alterar o fluxo de registo exige aprovação explícita do responsável.
