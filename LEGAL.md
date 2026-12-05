@@ -92,3 +92,21 @@ Os 18 pontos serão preenchidos pela ordem pedida, com veredicto, evidência, co
 5. Confirmar países e natureza B2B/B2C antes de fechar termos, IVA, cancelamento, informação pré-contratual e regras de marketing.
 
 **Estado da Fase 0:** inventário de schema e principais fornecedores substancialmente aprofundado; configuração de produção, retenções e contratos continuam não comprovados. Não atribuir ainda pontuação nem veredicto aos 18 pontos.
+
+
+## Ponto 1/18 — Política de privacidade vs. tratamento real
+
+**Veredicto: ❓ NÃO COMPROVADO**
+
+**Evidência**
+- docs/PRIVACY-POLICY-DRAFT.md declara expressamente “Draft only” e pede confirmação de campos, logs e retenção antes da publicação.
+- O schema Prisma confirma sessões com IP/user-agent, contas OAuth com tokens, 2FA, convites, workflows, inputs/outputs/erros, credenciais de integrações cifradas, credenciais BYOK, eventos de utilização de IA e identificadores/eventos Stripe.
+- src/lib/email.ts envia endereço, assunto e texto para Resend; src/lib/stripe.ts integra Stripe; os módulos Google/Slack e o provider IA representam destinatários adicionais condicionais.
+- A própria política declara retenção por definir e transferências/regiões por confirmar. A landing page não apresenta links legais no rodapé observado e não foi demonstrado o acesso à política no registo/checkout.
+- O texto descreve alguns fornecedores e categorias de dados, mas ainda não existe prova de correspondência integral com o ambiente de produção, logs, filas, backups, prompts/contexto de IA e retenção de cada sistema.
+
+**Risco prático**
+Um utilizador ou cliente pode não receber informação completa sobre dados enviados a fornecedores, retenção e transferências. Uma política correta apenas em rascunho não satisfaz a necessidade operacional de informar antes da recolha.
+
+**Ação nesta fase**
+Não publicar nem reescrever a política final. Primeiro confirmar infraestrutura, fornecedores ativos, fluxos, retenção e países. Depois reconciliar o texto e disponibilizá-lo nos pontos de recolha/contratação.
