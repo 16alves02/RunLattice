@@ -328,3 +328,17 @@ Problemas de navegação, foco, semântica, contraste ou anúncios de estado pod
 
 **Ação necessária**
 Adicionar auditoria automatizada adequada sem a tratar como certificação; executar testes manuais por fluxo e browser/leitor de ecrã. Não instalar dependências nesta fase sem aprovação.
+
+
+## Ponto 15/18 — Logos, testemunhos, fotografias, avaliações e números
+
+**Veredicto: ⚪ N/A PARA TESTEMUNHOS/ENDOSSOS; números internos parcialmente verificados**
+
+**Evidência**
+- src/app/page.tsx usa apenas a marca RunLattice e uma ilustração explicitamente identificada como “Illustrative workflow”; não apresenta logótipos de clientes, testemunhos, fotografias de pessoas ou avaliações.
+- O ícone ShieldCheck representa uma funcionalidade de segurança, não um selo de certificação.
+- Os limites dos planos apresentados em src/app/billing/page.tsx coincidem com PLAN_LIMITS em src/lib/billing-core.ts.
+- Os preços hardcoded não foram reconciliados com os Price IDs do Stripe; esse risco está registado no ponto 12.
+
+**Ação necessária**
+Manter a ilustração identificada como ilustrativa. Antes de publicar logos, testemunhos, métricas ou resultados de clientes, obter autorização escrita e manter prova da origem. Confirmar preços no Stripe antes de checkout live.
