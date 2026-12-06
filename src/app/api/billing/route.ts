@@ -25,7 +25,9 @@ export async function POST(request: Request) {
 
   if (parsed.data.action === "checkout") {
     const configuredTermsVersion = process.env.BILLING_TERMS_VERSION?.trim();
-    if (!configuredTermsVersion || parsed.data.termsVersion !== configuredTermsVersion) {
+    let configuredTermsUrlIsValid = false;
+    try { configuredTermsUrlIsValid = new URL(process.env.TERMS_OF_SERVICE_URL || "").protocol === "https:"; } catch { configuredTermsUrlIsValid = false; }
+    if (!configuredTermsVersion || !configuredTermsUrlIsValid || parsed.data.termsVersion !== configuredTermsVersion) {
       return NextResponse.json({ error: "Checkout is unavailable until the reviewed billing terms version is configured." }, { status: 503 });
     }
   }
