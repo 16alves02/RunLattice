@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBillingConsentValid, readBillingTermsConfig } from "./billing-consent";
+import { isBillingConsentValid, isStripePriceEligible, readBillingTermsConfig } from "./billing-consent";
 
 describe("reviewed billing terms configuration", () => {
   it("requires a non-empty version and a public HTTPS URL", () => {
@@ -23,5 +23,26 @@ describe("reviewed billing terms configuration", () => {
     expect(isBillingConsentValid(false, "v1", config)).toBe(false);
     expect(isBillingConsentValid(true, "v0", config)).toBe(false);
     expect(isBillingConsentValid(true, "v1", null)).toBe(false);
+  });
+});
+
+
+describe("Stripe recurring price eligibility", () => {
+  const valid = {
+    active: true,
+    recurring: { interval: "month", interval_count: 1 },
+    currency: "eur",
+    unit_amount: 1199,
+  };
+
+  it("accepts only active positive EUR prices with the exact monthly or annual interval", () => {
+    expect(isStripePriceEligible(valid, "month")).toBe(true);
+    expect(isStripePriceEligible({ ...valid, recurring: { interval: "year", interval_count: 1 } }, "year")).toBe(true);
+    expect(isStripePriceEligible({ ...valid, recurring: { interval: "month", interval_count: 12 } }, "month")).toBe(false);
+    expect(isStripePriceEligible({ ...valid, active: false }, "month")).toBe(false);
+    expect(isStripePriceEligible({ ...valid, currency: "usd" }, "month")).toBe(false);
+    expect(isStripePriceEligible({ ...valid, unit_amount: null }, "month")).toBe(false);
+    expect(isStripePriceEligible({ ...valid, unit_amount: 0 }, "month")).toBe(false);
+    expect(isStripePriceEligible({ ...valid, unit_amount: 1.5 }, "month")).toBe(false);
   });
 });
