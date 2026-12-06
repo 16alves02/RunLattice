@@ -10,11 +10,7 @@ https.request = function (input, options, callback) {
   }
 
   const request = new EventEmitter();
-  let requestBody = "";
-  request.write = (chunk) => {
-    requestBody += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
-    return true;
-  };
+  request.write = () => true;
   request.setTimeout = () => request;
   request.destroy = (error) => {
     if (error) queueMicrotask(() => request.emit("error", error));
