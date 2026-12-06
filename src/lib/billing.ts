@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { PLAN_LIMITS, resolveEntitledPlan, type BillingPlan } from "@/lib/billing-core";
+import { readStripeBillingInterval } from "@/lib/billing-consent";
 
 function fromUnixTimestamp(value: number | null | undefined) {
   return typeof value === "number" ? new Date(value * 1000) : null;
@@ -79,7 +80,8 @@ export async function syncStripeSubscription(subscription: Stripe.Subscription, 
     throw new Error("Stripe subscription uses a price that is not mapped to its RunLattice plan.");
   }
   const plan: BillingPlan = mappedPlan;
-  const billingInterval = billingItem?.price.recurring?.interval === "year" ? "year" : "month";
+  const billingInterval = readStripeBillingInterval(billingItem?.price.recurring);
+  if (!billingInterval) throw new Error("Stripe subscription uses an unsupported recurring interval.");
 
   await prisma.billingSubscription.upsert({
     where: { organizationId },
