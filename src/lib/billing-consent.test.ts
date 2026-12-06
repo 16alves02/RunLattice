@@ -7,6 +7,7 @@ describe("reviewed billing terms configuration", () => {
     expect(readBillingTermsConfig("v1", "")).toBeNull();
     expect(readBillingTermsConfig("v1", "http://example.com/terms")).toBeNull();
     expect(readBillingTermsConfig("v1", "not a URL")).toBeNull();
+    expect(readBillingTermsConfig("v1", `https://example.com/${"a".repeat(500)}`)).toBeNull();
   });
 
   it("normalizes a valid terms configuration", () => {
