@@ -48,7 +48,7 @@ describe("claimWorkflowContinuation", () => {
   });
 
   it("rolls back the run lease if the continuation claim update misses its row", async () => {
-    const { database, queryRaw, executeRaw } = createDatabase([
+    const { database, executeRaw } = createDatabase([
       [{ runId: "run-1", organizationId: "org-1" }],
       [],
       [{
