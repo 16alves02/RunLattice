@@ -5,6 +5,7 @@ import { getWorkspaceEntitlements } from "@/lib/billing";
 import { prisma } from "@/lib/prisma";
 import { requireServerWorkspace } from "@/lib/workspace";
 import { getStripe } from "@/lib/stripe";
+import { readBillingTermsConfig } from "@/lib/billing-consent";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -25,13 +26,9 @@ export default async function BillingPage() {
     }),
   ]);
   const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY);
-  const termsVersion = process.env.BILLING_TERMS_VERSION?.trim() || null;
-  const termsUrl = (() => {
-    try {
-      const url = new URL(process.env.TERMS_OF_SERVICE_URL?.trim() || "");
-      return url.protocol === "https:" ? url.toString() : null;
-    } catch { return null; }
-  })();
+  const billingTerms = readBillingTermsConfig();
+  const termsVersion = billingTerms?.version ?? null;
+  const termsUrl = billingTerms?.url ?? null;
   let stripe: ReturnType<typeof getStripe> | null = null;
   try { if (stripeConfigured) stripe = getStripe(); } catch { stripe = null; }
   const loadPrice = async (priceId: string | undefined, expectedInterval: "month" | "year") => {
