@@ -26,13 +26,19 @@ export default async function BillingPage() {
   ]);
   const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY);
   const termsVersion = process.env.BILLING_TERMS_VERSION?.trim() || null;
+  const termsUrl = (() => {
+    try {
+      const url = new URL(process.env.TERMS_OF_SERVICE_URL?.trim() || "");
+      return url.protocol === "https:" ? url.toString() : null;
+    } catch { return null; }
+  })();
   let stripe: ReturnType<typeof getStripe> | null = null;
   try { if (stripeConfigured) stripe = getStripe(); } catch { stripe = null; }
   const loadPrice = async (priceId: string | undefined, expectedInterval: "month" | "year") => {
     if (!stripe || !priceId?.startsWith("price_")) return null;
     try {
       const price = await stripe.prices.retrieve(priceId);
-      if (!price.active || !price.recurring || price.recurring.interval !== expectedInterval || price.recurring.interval_count !== 1 || price.unit_amount === null) return null;
+      if (!price.active || !price.recurring || price.recurring.interval !== expectedInterval || price.recurring.interval_count !== 1 || price.currency !== "eur" || price.unit_amount === null) return null;
       return { amount: price.unit_amount, currency: price.currency };
     } catch { return null; }
   };
@@ -52,9 +58,9 @@ export default async function BillingPage() {
     business: { month: formatPrice(businessMonth, "/ mês"), year: formatPrice(businessYear, "/ ano") },
   };
   const checkoutAvailability = {
-    pro: { month: Boolean(termsVersion && proMonth), year: Boolean(termsVersion && proYear) },
-    team: { month: Boolean(termsVersion && teamMonth), year: Boolean(termsVersion && teamYear) },
-    business: { month: Boolean(termsVersion && businessMonth), year: Boolean(termsVersion && businessYear) },
+    pro: { month: Boolean(termsVersion && termsUrl && proMonth), year: Boolean(termsVersion && termsUrl && proYear) },
+    team: { month: Boolean(termsVersion && termsUrl && teamMonth), year: Boolean(termsVersion && termsUrl && teamYear) },
+    business: { month: Boolean(termsVersion && termsUrl && businessMonth), year: Boolean(termsVersion && termsUrl && businessYear) },
   };
 
   const usageMeters = [
@@ -138,7 +144,7 @@ export default async function BillingPage() {
     <section className="panel">
       <div className="panel-title">Gestão da subscrição</div>
       <p className="panel-subtitle">Checkout e alterações de subscrição são processados pelo Stripe. O acesso só muda após confirmação de um webhook validado. Os preços apresentados são propostas comerciais; o checkout só aparece quando os respetivos preços de teste estiverem configurados.</p>
-      <BillingActions availability={checkoutAvailability} portalReady={Boolean(customer)} termsVersion={termsVersion} />
+      <BillingActions availability={checkoutAvailability} portalReady={Boolean(customer)} termsVersion={termsVersion} termsUrl={termsUrl} />
     </section>
   </div></AppShell>;
 }
