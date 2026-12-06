@@ -25,3 +25,26 @@ export function isBillingConsentValid(
     && configured !== null
     && submittedVersion === configured.version;
 }
+
+
+export type StripeRecurringPrice = {
+  active: boolean;
+  recurring: { interval: string; interval_count: number } | null;
+  currency: string;
+  unit_amount: number | null;
+};
+
+/** Only fixed, positive EUR prices with the exact disclosed interval may enter checkout. */
+export function isStripePriceEligible(
+  price: StripeRecurringPrice,
+  expectedInterval: "month" | "year",
+): boolean {
+  return price.active === true
+    && price.recurring !== null
+    && price.recurring.interval === expectedInterval
+    && price.recurring.interval_count === 1
+    && price.currency === "eur"
+    && typeof price.unit_amount === "number"
+    && Number.isSafeInteger(price.unit_amount)
+    && price.unit_amount > 0;
+}
