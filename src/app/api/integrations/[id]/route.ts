@@ -128,7 +128,9 @@ export async function DELETE(request: Request, context: RouteContext) {
           if (!refreshRevoked) {
             return { ok: false as const, status: 503, error: "Slack refresh-token revocation could not be confirmed. The connection remains saved." };
           }
-          const { refreshToken: _revokedRefreshToken, ...remainingCredentials } = credentials;
+          const remainingCredentials = Object.fromEntries(
+            Object.entries(credentials).filter(([key]) => key !== "refreshToken"),
+          );
           await transaction.integrationConnection.updateMany({
             where: { id: current.id, organizationId: access.context.organizationId, provider: "slack" },
             data: { credentialsCiphertext: encryptSecret(JSON.stringify(remainingCredentials), `${access.context.organizationId}:slack`) },
