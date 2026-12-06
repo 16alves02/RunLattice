@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBillingConsentValid, isStripePriceEligible, readBillingTermsConfig } from "./billing-consent";
+import { isBillingConsentValid, isStripePriceEligible, readBillingTermsConfig, readStripeBillingInterval } from "./billing-consent";
 
 describe("reviewed billing terms configuration", () => {
   it("requires a non-empty version and a public HTTPS URL", () => {
@@ -49,14 +49,12 @@ describe("Stripe recurring price eligibility", () => {
 
 
 describe("Stripe subscription recurrence mapping", () => {
-  it("maps only supported single month and year intervals", async () => {
-    const { readStripeBillingInterval } = await import("./billing-consent");
+  it("maps only supported single month and year intervals", () => {
     expect(readStripeBillingInterval({ interval: "month", interval_count: 1 })).toBe("month");
     expect(readStripeBillingInterval({ interval: "year", interval_count: 1 })).toBe("year");
   });
 
-  it("rejects unexpected intervals, missing recurrence and multi-interval prices", async () => {
-    const { readStripeBillingInterval } = await import("./billing-consent");
+  it("rejects unexpected intervals, missing recurrence and multi-interval prices", () => {
     expect(readStripeBillingInterval({ interval: "week", interval_count: 1 })).toBeNull();
     expect(readStripeBillingInterval({ interval: "day", interval_count: 1 })).toBeNull();
     expect(readStripeBillingInterval({ interval: "month", interval_count: 3 })).toBeNull();
