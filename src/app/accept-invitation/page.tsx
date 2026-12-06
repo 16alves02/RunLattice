@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Suspense } from "react";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
@@ -21,7 +22,7 @@ type InvitationState = {
   error: string;
 };
 
-export default function AcceptInvitationPage() {
+function AcceptInvitationContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const invitationId = searchParams.get("id")?.trim() ?? "";
@@ -129,4 +130,11 @@ export default function AcceptInvitationPage() {
     </div> : null}
     <p className="auth-footer"><Link href="/">Return to RunLattice</Link></p>
   </section></main>;
+}
+
+
+export default function AcceptInvitationPage() {
+  return <Suspense fallback={<main className="auth-page"><section className="panel auth-card"><BrandLogo variant="auth" /><p className="subtitle" role="status">Loading invitation…</p></section></main>}>
+    <AcceptInvitationContent />
+  </Suspense>;
 }
