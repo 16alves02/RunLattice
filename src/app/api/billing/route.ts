@@ -84,6 +84,7 @@ export async function POST(request: Request) {
     const acceptedAt = new Date().toISOString();
     const consentMetadata = {
       billingTermsVersion: readBillingTermsConfig()!.version,
+      billingTermsUrl: readBillingTermsConfig()!.url,
       recurringBillingAccepted: "true",
       recurringBillingAcceptedAt: acceptedAt,
       recurringBillingAcceptedBy: access.context.userId,
