@@ -440,7 +440,7 @@ Evidência direta:
 
 ## Follow-up de implementação — 6 de dezembro de 2026
 
-- **Checkout recorrente:** a UI exige confirmação explícita da avaliação de 14 dias e da conversão automática em subscrição recorrente. O servidor rejeita pedidos sem `acceptedRecurringBilling: true` e sem correspondência exata com `BILLING_TERMS_VERSION`.
+- **Checkout recorrente:** a UI exige confirmação explícita da avaliação de 14 dias, da conversão automática, do preço/periodicidade, dos impostos aplicáveis e do momento da primeira cobrança (fim do trial, salvo cancelamento anterior). O servidor rejeita pedidos sem `acceptedRecurringBilling: true` e sem correspondência exata com `BILLING_TERMS_VERSION`.
 - O checkout guarda versão dos termos, instante UTC e utilizador que aceitou nos metadados da sessão e da subscrição Stripe.
 - A página consulta os Stripe Price IDs ativos e só disponibiliza preços EUR com recorrência compatível. Deixou de apresentar os valores comerciais como se fossem necessariamente os preços ativos no Stripe.
 - **Bloqueio intencional:** checkout permanece indisponível até existir uma versão revista (`BILLING_TERMS_VERSION`) e um URL HTTPS publicado (`TERMS_OF_SERVICE_URL`). Não foram publicados termos nem ativado billing live.
