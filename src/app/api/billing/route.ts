@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 import { getAppOrigin, getStripe } from "@/lib/stripe";
 import { readBoundedJsonRequest } from "@/lib/read-bounded-body";
+import { isBillingConsentValid, readBillingTermsConfig } from "@/lib/billing-consent";
 
 export const runtime = "nodejs";
 const requestSchema = z.discriminatedUnion("action", [
@@ -24,10 +25,8 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid billing action." }, { status: 400 });
 
   if (parsed.data.action === "checkout") {
-    const configuredTermsVersion = process.env.BILLING_TERMS_VERSION?.trim();
-    let configuredTermsUrlIsValid = false;
-    try { configuredTermsUrlIsValid = new URL(process.env.TERMS_OF_SERVICE_URL || "").protocol === "https:"; } catch { configuredTermsUrlIsValid = false; }
-    if (!configuredTermsVersion || !configuredTermsUrlIsValid || parsed.data.termsVersion !== configuredTermsVersion) {
+    const configuredTerms = readBillingTermsConfig();
+    if (!isBillingConsentValid(parsed.data.acceptedRecurringBilling, parsed.data.termsVersion, configuredTerms)) {
       return NextResponse.json({ error: "Checkout is unavailable until the reviewed billing terms version is configured." }, { status: 503 });
     }
   }
@@ -84,7 +83,7 @@ export async function POST(request: Request) {
 
     const acceptedAt = new Date().toISOString();
     const consentMetadata = {
-      billingTermsVersion: process.env.BILLING_TERMS_VERSION!.trim(),
+      billingTermsVersion: readBillingTermsConfig()!.version,
       recurringBillingAccepted: "true",
       recurringBillingAcceptedAt: acceptedAt,
       recurringBillingAcceptedBy: access.context.userId,
