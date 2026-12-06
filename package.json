@@ -52,6 +52,7 @@
     "minimatch": "^11.0.1",
     "@eslint/eslintrc": {
       "minimatch": "^3.1.4"
-    }
+    },
+    "effect": "^3.22.1"
   }
 }
