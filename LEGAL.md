@@ -410,3 +410,30 @@ Gerar SBOM e notices a partir do build real Linux/produção; identificar o paco
 
 **Limite**
 N/A mantém-se enquanto Resend for usado apenas para mensagens estritamente transacionais. Se forem adicionadas campanhas, será necessário opt-in separado, registo de prova e unsubscribe funcional em cada mensagem.
+
+---
+
+## Fase 2 — verificação do checkout Stripe e da informação pré-contratual (2026-12-06)
+
+**Resultado: ❌ INFORMAÇÃO PRÉVIA INSUFICIENTE NO ECRÃ DA APP; configuração Stripe externa por confirmar**
+
+Evidência direta:
+- `src/app/billing/page.tsx` mostra preços mensais fixos (€11,99, €34,99 e €99,99), equivalentes anuais e um período experimental de 14 dias.
+- O mesmo ecrã não apresenta, junto do botão que inicia o checkout, uma explicação clara de que a subscrição se renova automaticamente após o trial, o preço exato que será cobrado, o intervalo de cobrança e o momento da primeira cobrança.
+- `src/app/api/billing/route.ts` usa Price IDs configurados por variáveis de ambiente, cria Checkout Session com `mode: "subscription"`, `payment_method_collection: "always"` e `trial_period_days: 14`. Se o método de pagamento não estiver disponível no fim do trial, a configuração `missing_payment_method: "cancel"` manda cancelar a subscrição.
+- O preço visível no frontend é hardcoded; o preço cobrado depende do Price ID configurado no Stripe. A igualdade entre os dois valores não está demonstrada sem consultar o Stripe Dashboard.
+- Não foi identificado checkbox de aceitação de termos no ecrã de billing nem registo de versão/aceitação ligado à criação da Checkout Session.
+- O webhook valida a assinatura Stripe, deduplica eventos e sincroniza o estado da subscrição para PostgreSQL. Isto é evidência favorável para a sincronização, mas não prova a configuração do portal nem um cancelamento de ponta a ponta.
+
+**Conclusão corrigida:** a existência de trial e de checkout de subscrição está provada no código. A apresentação de preços e trial, isoladamente, não demonstra informação pré-contratual suficientemente clara sobre renovação e primeira cobrança. O preço exibido pode divergir do Price ID real. A configuração Stripe e o cancelamento continuam dependentes de verificação externa.
+
+**Plano de correção — não executado**
+1. Comparar todos os Price IDs mensais/anuais com os preços apresentados no ecrã, incluindo moeda, intervalo, impostos e eventual desconto anual.
+2. Antes de abrir Stripe Checkout, apresentar claramente: duração do trial, data/condição da primeira cobrança, preço total e periodicidade após trial, renovação automática e forma de cancelar.
+3. Repetir a informação essencial no Checkout, sem depender apenas de uma página anterior.
+4. Registar versão dos termos e prova de aceitação quando juridicamente adequado, sem confundir aceitação contratual com consentimento RGPD.
+5. Verificar no Stripe Dashboard que o Billing Portal permite cancelamento online, sem passos desnecessários nem contacto obrigatório.
+6. Executar cenário completo em Stripe test: trial, método de pagamento, primeira cobrança, falha de pagamento, cancelamento antes/depois do trial, webhook repetido e estado final na app.
+7. Rever confirmação em suporte duradouro/email e guardar evidência do teste.
+
+**Bloqueio:** não alterar preços, Price IDs, trial, método de pagamento, portal, termos ou comportamento de subscrição sem aprovação explícita. Não executar checkout live nem deploy.
