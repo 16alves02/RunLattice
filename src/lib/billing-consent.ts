@@ -9,7 +9,7 @@ export function readBillingTermsConfig(
   if (!version || version.length > 80) return null;
   try {
     const url = new URL(urlInput?.trim() ?? "");
-    if (url.protocol !== "https:" || !url.hostname) return null;
+    if (url.protocol !== "https:" || !url.hostname || url.toString().length > 500) return null;
     return { version, url: url.toString() };
   } catch {
     return null;
