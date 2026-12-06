@@ -46,3 +46,21 @@ describe("Stripe recurring price eligibility", () => {
     expect(isStripePriceEligible({ ...valid, unit_amount: 1.5 }, "month")).toBe(false);
   });
 });
+
+
+describe("Stripe subscription recurrence mapping", () => {
+  it("maps only supported single month and year intervals", async () => {
+    const { readStripeBillingInterval } = await import("./billing-consent");
+    expect(readStripeBillingInterval({ interval: "month", interval_count: 1 })).toBe("month");
+    expect(readStripeBillingInterval({ interval: "year", interval_count: 1 })).toBe("year");
+  });
+
+  it("rejects unexpected intervals, missing recurrence and multi-interval prices", async () => {
+    const { readStripeBillingInterval } = await import("./billing-consent");
+    expect(readStripeBillingInterval({ interval: "week", interval_count: 1 })).toBeNull();
+    expect(readStripeBillingInterval({ interval: "day", interval_count: 1 })).toBeNull();
+    expect(readStripeBillingInterval({ interval: "month", interval_count: 3 })).toBeNull();
+    expect(readStripeBillingInterval(null)).toBeNull();
+    expect(readStripeBillingInterval(undefined)).toBeNull();
+  });
+});
