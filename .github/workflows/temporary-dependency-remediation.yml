@@ -67,8 +67,10 @@ jobs:
             echo "Lockfile already matches package.json."
           else
             git commit -m "fix(deps): refresh lockfile and security updates"
+            git stash push --include-untracked -m "temporary CI build outputs" || true
             git fetch origin "$GITHUB_REF_NAME"
             git rebase "origin/$GITHUB_REF_NAME"
+            git stash pop || true
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi
       - name: Preserve generated lockfile if audit remains blocked
