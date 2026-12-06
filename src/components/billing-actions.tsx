@@ -86,7 +86,7 @@ export function BillingActions({
           onChange={(event) => setAcceptedRecurringBilling(event.target.checked)}
           disabled={!termsVersion || !termsUrl || busy !== null}
         />
-        <span>I understand that the 14-day trial converts automatically into a recurring {interval === "month" ? "monthly" : "annual"} subscription for {selected.label} at {selectedPrice}, plus applicable taxes where required. A payment method is required. The subscription continues until cancelled under the cancellation terms. I agree to the <a href={termsUrl || undefined} target="_blank" rel="noopener noreferrer">Terms of Service</a>, version {termsVersion || "(not configured)"}.</span>
+        <span>I understand that the 14-day trial converts automatically into a recurring {interval === "month" ? "monthly" : "annual"} subscription for {selected.label} at {selectedPrice}, plus applicable taxes where required. A payment method is required. The first charge is taken when the 14-day trial ends unless I cancel before then. The subscription renews until cancelled under the cancellation terms. I agree to the <a href={termsUrl || undefined} target="_blank" rel="noopener noreferrer">Terms of Service</a>, version {termsVersion || "(not configured)"}.</span>
       </label>
     </div>}
 
