@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { BrandLogo } from "@/components/brand-logo";
 
@@ -15,43 +15,79 @@ type InvitationDetails = {
   organizationName: string;
 };
 
+type InvitationState = {
+  id: string;
+  invitation: InvitationDetails | null;
+  error: string;
+};
+
 export default function AcceptInvitationPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const invitationId = searchParams.get("id")?.trim() ?? "";
   const { data: session, isPending: sessionPending } = authClient.useSession();
-  const [invitationId, setInvitationId] = useState("");
-  const [invitation, setInvitation] = useState<InvitationDetails | null>(null);
-  const [error, setError] = useState("");
+  const sessionUserId = session?.user?.id;
+  const [invitationState, setInvitationState] = useState<InvitationState | null>(null);
+  const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [accepted, setAccepted] = useState(false);
+  const [acceptedInvitationId, setAcceptedInvitationId] = useState<string | null>(null);
+  const [clock, setClock] = useState<number | null>(null);
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("id")?.trim() ?? "";
-    setInvitationId(id);
-    setInvitation(null);
-    setError("");
-    setAccepted(false);
-    if (!id) {
-      setError("This invitation link is incomplete.");
-      return;
-    }
-    if (sessionPending || !session?.user) return;
+    if (!invitationId || sessionPending || !sessionUserId) return;
     let active = true;
-    void authClient.organization.getInvitation({ query: { id } }).then((result) => {
+    void authClient.organization.getInvitation({ query: { id: invitationId } }).then((result) => {
       if (!active) return;
       if (result.error || !result.data) {
-        setError(result.error?.message || "This invitation is invalid or no longer available.");
+        setInvitationState({
+          id: invitationId,
+          invitation: null,
+          error: result.error?.message || "This invitation is invalid or no longer available.",
+        });
         return;
       }
-      setInvitation(result.data as InvitationDetails);
+      setInvitationState({
+        id: invitationId,
+        invitation: result.data as InvitationDetails,
+        error: "",
+      });
     }).catch(() => {
-      if (active) setError("Could not verify this invitation. Please try again.");
+      if (active) {
+        setInvitationState({
+          id: invitationId,
+          invitation: null,
+          error: "Could not verify this invitation. Please try again.",
+        });
+      }
     });
     return () => { active = false; };
-  }, [sessionPending, session?.user?.id]);
+  }, [invitationId, sessionPending, sessionUserId]);
+
+  useEffect(() => {
+    const updateClock = () => setClock(Date.now());
+    const initialTimer = window.setTimeout(updateClock, 0);
+    const interval = window.setInterval(updateClock, 60_000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  const invitation = invitationState?.id === invitationId ? invitationState.invitation : null;
+  const error = !invitationId
+    ? "This invitation link is incomplete."
+    : actionError || (invitationState?.id === invitationId ? invitationState.error : "");
+  const accepted = acceptedInvitationId === invitationId;
+  const callbackURL = `/accept-invitation?id=${encodeURIComponent(invitationId)}`;
+  const signInUrl = `/sign-in?callbackURL=${encodeURIComponent(callbackURL)}`;
+  const signUpUrl = `/sign-up?callbackURL=${encodeURIComponent(callbackURL)}`;
+  const expired = invitation && clock !== null
+    ? new Date(invitation.expiresAt).getTime() <= clock
+    : false;
 
   async function accept() {
     if (!invitation || !session?.user) return;
-    setError("");
+    setActionError("");
     setLoading(true);
     try {
       if (session.user.email.toLowerCase() !== invitation.email.toLowerCase()) {
@@ -62,21 +98,16 @@ export default function AcceptInvitationPage() {
       }
       const result = await authClient.organization.acceptInvitation({ invitationId });
       if (result.error) throw new Error(result.error.message || "Could not accept this invitation.");
-      setAccepted(true);
+      setAcceptedInvitationId(invitationId);
       const active = await authClient.organization.setActive({ organizationId: invitation.organizationId });
       if (active.error) throw new Error(active.error.message || "Invitation accepted, but the workspace could not be selected.");
       router.replace("/");
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not accept this invitation.");
+      setActionError(cause instanceof Error ? cause.message : "Could not accept this invitation.");
       setLoading(false);
     }
   }
-
-  const callbackURL = `/accept-invitation?id=${encodeURIComponent(invitationId)}`;
-  const signInUrl = `/sign-in?callbackURL=${encodeURIComponent(callbackURL)}`;
-  const signUpUrl = `/sign-up?callbackURL=${encodeURIComponent(callbackURL)}`;
-  const expired = invitation ? new Date(invitation.expiresAt).getTime() <= Date.now() : false;
 
   return <main className="auth-page"><section className="panel auth-card">
     <BrandLogo variant="auth" />
