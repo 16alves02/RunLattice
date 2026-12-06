@@ -89,7 +89,6 @@ export async function executeWorkflowContinuation(
     return { status: "skipped", reason: "not_ready" };
   }
 
-  const organizationId = pending.run.workflow.organizationId;
   const claim = await claimWorkflowContinuation(database, {
     continuationId: input.continuationId,
     leaseToken: input.leaseToken,
