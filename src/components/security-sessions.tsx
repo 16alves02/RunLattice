@@ -65,7 +65,7 @@ export function SecuritySessions() {
     <div className="panel-heading"><div><div className="panel-title">Active sessions</div><div className="panel-subtitle">Review devices signed in to your account and end sessions you do not recognise.</div></div><button className="btn" type="button" disabled={busy || loading || sessions.length < 2} onClick={() => void revokeOthers()}>Sign out other devices</button></div>
     {error && <p className="auth-error" role="alert">{error}</p>}
     {loading ? <p className="panel-subtitle">Loading sessions…</p> : sessions.length === 0 ? <p className="panel-subtitle">No active sessions were returned.</p> : <div className="activity-list">
-      {sessions.map((item, index) => <div className="activity-item" key={item.token}>
+      {sessions.map((item) => <div className="activity-item" key={item.token}>
         <span className="activity-dot" style={{ background: "#83d3a1" }}/>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="activity-title">{item.userAgent || "Unknown device"}{item.token === currentSession?.session.token ? " · This device" : ""}</div>
