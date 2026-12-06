@@ -46,6 +46,8 @@ One workflow run consumes one execution, including failed runs. A duplicate deli
 - Billing page aligned with the proposed monthly prices and quota table.
 - Stripe subscription mapping supports monthly and annual Price IDs for Pro, Teams and Business.
 - Checkout supports a 14-day trial for paid plans and the Customer Portal for subscription self-service.
+- Checkout now requires an explicit recurring-billing checkbox, a server-matched `BILLING_TERMS_VERSION`, and records the accepted terms version, timestamp, user, plan and interval in Stripe Checkout Session and Subscription metadata.
+- The billing page retrieves active Stripe Price objects and displays their actual amount/interval; invalid or mismatched Price objects are not offered.
 - Webhook processing handles subscription lifecycle events, `invoice.paid`, `invoice.payment_failed`, disputes, refunds and early-fraud warnings. Risk-related events are retained for workspace review.
 
 ## Not yet implemented or verified
@@ -53,6 +55,7 @@ One workflow run consumes one execution, including failed runs. A duplicate deli
 - Physical deletion/archival of run history after the visible-history window.
 - Additional prepaid AI credit packs, with Stripe one-time checkout and usage reconciliation still pending. Pack sizes and prices have not been approved and are deliberately not exposed in checkout.
 - Annual Stripe sandbox Price objects and end-to-end checkout verification.
+- Set `BILLING_TERMS_VERSION` only after the Terms of Service text is reviewed and made accessible to customers. Without this variable, checkout intentionally remains disabled.
 - Automatic usage notifications by email or push at 50%, 75% and 90%.
 - Billing usage reconciliation and finance dashboard.
 - Full race-condition and load tests across multiple worker instances.
