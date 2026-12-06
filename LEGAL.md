@@ -444,4 +444,4 @@ Evidência direta:
 - O checkout guarda versão dos termos, instante UTC e utilizador que aceitou nos metadados da sessão e da subscrição Stripe.
 - A página consulta os Stripe Price IDs ativos e só disponibiliza preços EUR com recorrência compatível. Deixou de apresentar os valores comerciais como se fossem necessariamente os preços ativos no Stripe.
 - **Bloqueio intencional:** checkout permanece indisponível até existir uma versão revista (`BILLING_TERMS_VERSION`) e um URL HTTPS publicado (`TERMS_OF_SERVICE_URL`). Não foram publicados termos nem ativado billing live.
-- Foram adicionados testes unitários à configuração/validação da versão dos termos. **Execução de testes/build ainda não confirmada** nesta sessão; não declarar esta alteração validada.
+- Foram adicionados testes unitários à configuração/validação da versão dos termos e à elegibilidade dos preços Stripe (ativo, EUR, montante positivo inteiro e intervalo exato mensal/anual). A rota usa a mesma função testada antes de criar a Checkout Session. **Execução de testes/build ainda não confirmada** nesta sessão; não declarar esta alteração validada.
