@@ -48,3 +48,13 @@ export function isStripePriceEligible(
     && Number.isSafeInteger(price.unit_amount)
     && price.unit_amount > 0;
 }
+
+/** Refuse unexpected Stripe recurrence instead of silently treating it as monthly. */
+export function readStripeBillingInterval(
+  recurring: { interval: string; interval_count: number } | null | undefined,
+): "month" | "year" | null {
+  if (!recurring || recurring.interval_count !== 1) return null;
+  return recurring.interval === "month" || recurring.interval === "year"
+    ? recurring.interval
+    : null;
+}
