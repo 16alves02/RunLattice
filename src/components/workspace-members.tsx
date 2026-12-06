@@ -19,6 +19,11 @@ type InvitationRow = {
   expiresAt: string | Date;
 };
 
+type WorkspaceMemberData = {
+  members: MemberRow[];
+  invitations: InvitationRow[];
+};
+
 export function WorkspaceMembers({ organizationId, currentUserId }: { organizationId: string; currentUserId: string }) {
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [invitations, setInvitations] = useState<InvitationRow[]>([]);
@@ -27,25 +32,48 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [now, setNow] = useState<number | null>(null);
 
-  const refresh = useCallback(async () => {
+  const loadWorkspaceData = useCallback(async (): Promise<WorkspaceMemberData> => {
     const [memberResult, invitationResult] = await Promise.all([
       authClient.organization.listMembers({ query: { organizationId, limit: 100 } }),
       authClient.organization.listInvitations({ query: { organizationId } }),
     ]);
     if (memberResult.error) throw new Error(memberResult.error.message || "Could not load workspace members.");
     if (invitationResult.error) throw new Error(invitationResult.error.message || "Could not load pending invitations.");
-    setMembers((memberResult.data?.members ?? []) as MemberRow[]);
-    setInvitations((invitationResult.data ?? []) as InvitationRow[]);
+    return {
+      members: (memberResult.data?.members ?? []) as MemberRow[],
+      invitations: (invitationResult.data ?? []) as InvitationRow[],
+    };
   }, [organizationId]);
+
+  const refresh = useCallback(async () => {
+    const data = await loadWorkspaceData();
+    setMembers(data.members);
+    setInvitations(data.invitations);
+  }, [loadWorkspaceData]);
 
   useEffect(() => {
     let active = true;
-    void refresh().catch((cause) => {
+    void loadWorkspaceData().then((data) => {
+      if (!active) return;
+      setMembers(data.members);
+      setInvitations(data.invitations);
+    }).catch((cause) => {
       if (active) setError(cause instanceof Error ? cause.message : "Could not load workspace members.");
     });
     return () => { active = false; };
-  }, [refresh]);
+  }, [loadWorkspaceData]);
+
+  useEffect(() => {
+    const updateClock = () => setNow(Date.now());
+    const initialTimer = window.setTimeout(updateClock, 0);
+    const interval = window.setInterval(updateClock, 60_000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -113,7 +141,8 @@ export function WorkspaceMembers({ organizationId, currentUserId }: { organizati
     }
   }
 
-  const pendingInvitations = invitations.filter((invitation) => invitation.status === "pending" && new Date(invitation.expiresAt).getTime() > Date.now());
+  const pendingInvitations = invitations.filter((invitation) => invitation.status === "pending"
+    && (now === null || new Date(invitation.expiresAt).getTime() > now));
   const owners = members.filter((member) => member.role.split(",").map((item) => item.trim()).includes("owner"));
 
   return <div className="member-list">
