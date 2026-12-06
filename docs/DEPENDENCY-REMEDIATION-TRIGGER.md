@@ -1,1 +1,1 @@
-Temporary trigger for the isolated dependency remediation workflow. Remove after the verification run.
+Temporary workflow trigger after the Prisma Effect dependency override. Remove after the verification run.
