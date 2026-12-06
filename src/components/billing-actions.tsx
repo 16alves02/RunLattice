@@ -72,7 +72,7 @@ export function BillingActions({
           aria-pressed={chosen}
           onClick={() => { setSelectedPlan(plan.key); setAcceptedRecurringBilling(false); setError(""); }}
         >
-          {chosen ? "Selected" : ready ? `Select ${plan.label}`} · {pricing[plan.key][interval]}
+          {chosen ? "Selected" : ready ? `Select ${plan.label}` : `${plan.label} unavailable`} · {pricing[plan.key][interval]}
         </button>;
       })}
     </div>
