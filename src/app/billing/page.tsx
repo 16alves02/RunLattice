@@ -4,6 +4,7 @@ import { BillingActions } from "@/components/billing-actions";
 import { getWorkspaceEntitlements } from "@/lib/billing";
 import { prisma } from "@/lib/prisma";
 import { requireServerWorkspace } from "@/lib/workspace";
+import { getStripe } from "@/lib/stripe";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -24,10 +25,36 @@ export default async function BillingPage() {
     }),
   ]);
   const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY);
+  const termsVersion = process.env.BILLING_TERMS_VERSION?.trim() || null;
+  let stripe: ReturnType<typeof getStripe> | null = null;
+  try { if (stripeConfigured) stripe = getStripe(); } catch { stripe = null; }
+  const loadPrice = async (priceId: string | undefined, expectedInterval: "month" | "year") => {
+    if (!stripe || !priceId?.startsWith("price_")) return null;
+    try {
+      const price = await stripe.prices.retrieve(priceId);
+      if (!price.active || !price.recurring || price.recurring.interval !== expectedInterval || price.recurring.interval_count !== 1 || price.unit_amount === null) return null;
+      return { amount: price.unit_amount, currency: price.currency };
+    } catch { return null; }
+  };
+  const [proMonth, proYear, teamMonth, teamYear, businessMonth, businessYear] = await Promise.all([
+    loadPrice(process.env.STRIPE_PRICE_PRO_MONTHLY, "month"),
+    loadPrice(process.env.STRIPE_PRICE_PRO_ANNUAL, "year"),
+    loadPrice(process.env.STRIPE_PRICE_TEAM_MONTHLY, "month"),
+    loadPrice(process.env.STRIPE_PRICE_TEAM_ANNUAL, "year"),
+    loadPrice(process.env.STRIPE_PRICE_BUSINESS_MONTHLY, "month"),
+    loadPrice(process.env.STRIPE_PRICE_BUSINESS_ANNUAL, "year"),
+  ]);
+  const formatPrice = (price: { amount: number; currency: string } | null, suffix: string) =>
+    price ? `${new Intl.NumberFormat("pt-PT", { style: "currency", currency: price.currency.toUpperCase() }).format(price.amount / 100)}${suffix}` : "Preço de teste não configurado";
+  const checkoutPricing = {
+    pro: { month: formatPrice(proMonth, "/ mês"), year: formatPrice(proYear, "/ ano") },
+    team: { month: formatPrice(teamMonth, "/ mês"), year: formatPrice(teamYear, "/ ano") },
+    business: { month: formatPrice(businessMonth, "/ mês"), year: formatPrice(businessYear, "/ ano") },
+  };
   const checkoutAvailability = {
-    pro: { month: stripeConfigured && Boolean(process.env.STRIPE_PRICE_PRO_MONTHLY), year: stripeConfigured && Boolean(process.env.STRIPE_PRICE_PRO_ANNUAL) },
-    team: { month: stripeConfigured && Boolean(process.env.STRIPE_PRICE_TEAM_MONTHLY), year: stripeConfigured && Boolean(process.env.STRIPE_PRICE_TEAM_ANNUAL) },
-    business: { month: stripeConfigured && Boolean(process.env.STRIPE_PRICE_BUSINESS_MONTHLY), year: stripeConfigured && Boolean(process.env.STRIPE_PRICE_BUSINESS_ANNUAL) },
+    pro: { month: Boolean(termsVersion && proMonth), year: Boolean(termsVersion && proYear) },
+    team: { month: Boolean(termsVersion && teamMonth), year: Boolean(termsVersion && teamYear) },
+    business: { month: Boolean(termsVersion && businessMonth), year: Boolean(termsVersion && businessYear) },
   };
 
   const usageMeters = [
@@ -44,9 +71,9 @@ export default async function BillingPage() {
 
   const plans = [
     { key: "free", name: "Free", price: "€0", description: "Para experimentar e automatizar tarefas simples.", limits: ["3 workflows ativos", "100 execuções/mês", "1 utilizador", "1 integração", "10 créditos de IA/mês", "Histórico visível: 7 dias"] },
-    { key: "pro", name: "Pro", price: "€11,99", annual: "€9,99/mês · €119,88/ano", description: "Para utilização individual regular.", limits: ["20 workflows ativos", "1.000 execuções/mês", "1 utilizador", "5 integrações", "100 créditos de IA/mês", "Histórico visível: 30 dias"] },
-    { key: "team", name: "Teams", price: "€34,99", annual: "€27,99/mês · €335,88/ano", description: "Para pequenas equipas que trabalham em conjunto.", limits: ["100 workflows ativos", "5.000 execuções/mês", "5 utilizadores", "15 integrações", "400 créditos de IA/mês", "Histórico visível: 90 dias"] },
-    { key: "business", name: "Business", price: "€99,99", annual: "€84,99/mês · €1.019,88/ano", description: "Para operações com maior volume.", limits: ["500 workflows ativos", "20.000 execuções/mês", "15 utilizadores", "50 integrações", "1.200 créditos de IA/mês", "Histórico visível: 180 dias"] },
+    { key: "pro", name: "Pro", price: checkoutPricing.pro.month, annual: checkoutPricing.pro.year, description: "Para utilização individual regular.", limits: ["20 workflows ativos", "1.000 execuções/mês", "1 utilizador", "5 integrações", "100 créditos de IA/mês", "Histórico visível: 30 dias"] },
+    { key: "team", name: "Teams", price: checkoutPricing.team.month, annual: checkoutPricing.team.year, description: "Para pequenas equipas que trabalham em conjunto.", limits: ["100 workflows ativos", "5.000 execuções/mês", "5 utilizadores", "15 integrações", "400 créditos de IA/mês", "Histórico visível: 90 dias"] },
+    { key: "business", name: "Business", price: checkoutPricing.business.month, annual: checkoutPricing.business.year, description: "Para operações com maior volume.", limits: ["500 workflows ativos", "20.000 execuções/mês", "15 utilizadores", "50 integrações", "1.200 créditos de IA/mês", "Histórico visível: 180 dias"] },
   ];
 
   return <AppShell active="Billing"><div className="page">
@@ -111,7 +138,7 @@ export default async function BillingPage() {
     <section className="panel">
       <div className="panel-title">Gestão da subscrição</div>
       <p className="panel-subtitle">Checkout e alterações de subscrição são processados pelo Stripe. O acesso só muda após confirmação de um webhook validado. Os preços apresentados são propostas comerciais; o checkout só aparece quando os respetivos preços de teste estiverem configurados.</p>
-      <BillingActions availability={checkoutAvailability} portalReady={Boolean(customer)} />
+      <BillingActions availability={checkoutAvailability} portalReady={Boolean(customer)} termsVersion={termsVersion} />
     </section>
   </div></AppShell>;
 }
