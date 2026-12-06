@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 import { getAppOrigin, getStripe } from "@/lib/stripe";
 import { readBoundedJsonRequest } from "@/lib/read-bounded-body";
-import { isBillingConsentValid, readBillingTermsConfig } from "@/lib/billing-consent";
+import { isBillingConsentValid, isStripePriceEligible, readBillingTermsConfig } from "@/lib/billing-consent";
 
 export const runtime = "nodejs";
 const requestSchema = z.discriminatedUnion("action", [
@@ -57,14 +57,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The selected plan is not configured in Stripe yet." }, { status: 503 });
     }
     const selectedPrice = await stripe.prices.retrieve(priceId);
-    if (
-      !selectedPrice.active ||
-      !selectedPrice.recurring ||
-      selectedPrice.recurring.interval !== parsed.data.interval ||
-      selectedPrice.recurring.interval_count !== 1 ||
-      selectedPrice.currency !== "eur" ||
-      selectedPrice.unit_amount === null
-    ) {
+    if (!isStripePriceEligible(selectedPrice, parsed.data.interval)) {
       return NextResponse.json({ error: "The selected Stripe price is inactive or does not match the disclosed EUR billing interval." }, { status: 503 });
     }
 
