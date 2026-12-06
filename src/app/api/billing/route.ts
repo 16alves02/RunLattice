@@ -56,6 +56,17 @@ export async function POST(request: Request) {
     if (!priceId?.startsWith("price_")) {
       return NextResponse.json({ error: "The selected plan is not configured in Stripe yet." }, { status: 503 });
     }
+    const selectedPrice = await stripe.prices.retrieve(priceId);
+    if (
+      !selectedPrice.active ||
+      !selectedPrice.recurring ||
+      selectedPrice.recurring.interval !== parsed.data.interval ||
+      selectedPrice.recurring.interval_count !== 1 ||
+      selectedPrice.currency !== "eur" ||
+      selectedPrice.unit_amount === null
+    ) {
+      return NextResponse.json({ error: "The selected Stripe price is inactive or does not match the disclosed EUR billing interval." }, { status: 503 });
+    }
 
     const [user, organization, existingSubscription] = await Promise.all([
       prisma.user.findUnique({ where: { id: access.context.userId }, select: { email: true } }),
@@ -85,6 +96,9 @@ export async function POST(request: Request) {
     const consentMetadata = {
       billingTermsVersion: readBillingTermsConfig()!.version,
       billingTermsUrl: readBillingTermsConfig()!.url,
+      billingPriceId: selectedPrice.id,
+      billingUnitAmount: String(selectedPrice.unit_amount),
+      billingCurrency: selectedPrice.currency,
       recurringBillingAccepted: "true",
       recurringBillingAcceptedAt: acceptedAt,
       recurringBillingAcceptedBy: access.context.userId,
