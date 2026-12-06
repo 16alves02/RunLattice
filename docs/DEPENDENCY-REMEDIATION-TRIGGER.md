@@ -1,1 +1,1 @@
-Temporary workflow trigger after the Prisma Effect dependency override. Remove after the verification run.
+Temporary workflow trigger for the final Prisma security lockfile commit. Remove after the verification run.
