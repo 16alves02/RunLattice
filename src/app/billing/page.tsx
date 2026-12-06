@@ -141,7 +141,7 @@ export default async function BillingPage() {
     <section className="panel">
       <div className="panel-title">Gestão da subscrição</div>
       <p className="panel-subtitle">Checkout e alterações de subscrição são processados pelo Stripe. O acesso só muda após confirmação de um webhook validado. Os preços apresentados são propostas comerciais; o checkout só aparece quando os respetivos preços de teste estiverem configurados.</p>
-      <BillingActions availability={checkoutAvailability} portalReady={Boolean(customer)} termsVersion={termsVersion} termsUrl={termsUrl} />
+      <BillingActions availability={checkoutAvailability} pricing={checkoutPricing} portalReady={Boolean(customer)} termsVersion={termsVersion} termsUrl={termsUrl} />
     </section>
   </div></AppShell>;
 }
