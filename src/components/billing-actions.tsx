@@ -10,10 +10,12 @@ export function BillingActions({
   availability,
   portalReady,
   termsVersion,
+  termsUrl,
 }: {
   availability: Availability;
   portalReady: boolean;
   termsVersion: string | null;
+  termsUrl: string | null;
 }) {
   const [interval, setInterval] = useState<BillingInterval>("month");
   const [busy, setBusy] = useState<CheckoutPlan | "portal" | null>(null);
@@ -51,14 +53,14 @@ export function BillingActions({
     </div>
     <div className="billing-consent">
       <label>
-        <input type="checkbox" checked={acceptedRecurringBilling} onChange={(event) => setAcceptedRecurringBilling(event.target.checked)} disabled={!termsVersion || busy !== null} />
-        <span>I understand that the 14-day trial converts automatically into a recurring subscription at the selected price and interval shown in Stripe Checkout. A payment method is required. I can cancel through the billing portal before renewal. I agree to the Terms of Service version {termsVersion || "(not configured)"}.</span>
+        <input type="checkbox" checked={acceptedRecurringBilling} onChange={(event) => setAcceptedRecurringBilling(event.target.checked)} disabled={(!termsVersion || !termsUrl) || busy !== null} />
+        <span>I understand that the 14-day trial converts automatically into a recurring subscription at the selected price and interval shown in Stripe Checkout. A payment method is required. I can cancel through the billing portal before renewal. I agree to the <a href={termsUrl || undefined} target="_blank" rel="noopener noreferrer">Terms of Service</a>, version {termsVersion || "(not configured)"}.</span>
       </label>
-      {!termsVersion && <p role="status" className="panel-subtitle">Checkout is disabled until a reviewed Terms of Service version is configured by the operator.</p>}
+      {(!termsVersion || !termsUrl) && <p role="status" className="panel-subtitle">Checkout is disabled until the reviewed Terms of Service are published and both BILLING_TERMS_VERSION and TERMS_OF_SERVICE_URL are configured.</p>}
     </div>
     {plans.map((plan) => {
       const ready = availability[plan.key][interval];
-      return <button key={plan.key} className={plan.key === "pro" ? "btn btn-primary" : "btn"} disabled={busy !== null || !ready || !termsVersion || !acceptedRecurringBilling} onClick={() => void redirectTo("checkout", plan.key)}>
+      return <button key={plan.key} className={plan.key === "pro" ? "btn btn-primary" : "btn"} disabled={busy !== null || !ready || (!termsVersion || !termsUrl) || !acceptedRecurringBilling} onClick={() => void redirectTo("checkout", plan.key)}>
         {busy === plan.key ? "Opening checkout…" : ready ? `Choose ${plan.label}` : `${plan.label} — coming soon`}
       </button>;
     })}
