@@ -7,7 +7,7 @@ import { readBoundedJsonRequest } from "@/lib/read-bounded-body";
 
 export const runtime = "nodejs";
 const requestSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("checkout"), plan: z.enum(["pro", "team", "business"]), interval: z.enum(["month", "year"]).default("month") }),
+  z.object({ action: z.literal("checkout"), plan: z.enum(["pro", "team", "business"]), interval: z.enum(["month", "year"]).default("month"), acceptedRecurringBilling: z.literal(true), termsVersion: z.string().min(1).max(80) }),
   z.object({ action: z.literal("portal") }),
 ]);
 
@@ -22,6 +22,13 @@ export async function POST(request: Request) {
   if (!bodyResult.ok) return NextResponse.json({ error: "Invalid or oversized billing request." }, { status: bodyResult.reason === "too_large" ? 413 : 400 });
   const parsed = requestSchema.safeParse(bodyResult.value);
   if (!parsed.success) return NextResponse.json({ error: "Invalid billing action." }, { status: 400 });
+
+  if (parsed.data.action === "checkout") {
+    const configuredTermsVersion = process.env.BILLING_TERMS_VERSION?.trim();
+    if (!configuredTermsVersion || parsed.data.termsVersion !== configuredTermsVersion) {
+      return NextResponse.json({ error: "Checkout is unavailable until the reviewed billing terms version is configured." }, { status: 503 });
+    }
+  }
 
   try {
     const stripe = getStripe();
@@ -73,6 +80,13 @@ export async function POST(request: Request) {
       });
     }
 
+    const acceptedAt = new Date().toISOString();
+    const consentMetadata = {
+      billingTermsVersion: process.env.BILLING_TERMS_VERSION!.trim(),
+      recurringBillingAccepted: "true",
+      recurringBillingAcceptedAt: acceptedAt,
+      recurringBillingAcceptedBy: access.context.userId,
+    };
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       payment_method_collection: "always",
@@ -86,11 +100,11 @@ export async function POST(request: Request) {
       tax_id_collection: { enabled: true },
       ...(process.env.STRIPE_AUTOMATIC_TAX_ENABLED === "true" ? { automatic_tax: { enabled: true } } : {}),
       customer_update: { address: "auto", name: "auto" },
-      metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval },
+      metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval, ...consentMetadata },
       subscription_data: {
         trial_period_days: 14,
         trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
-        metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval },
+        metadata: { organizationId: access.context.organizationId, plan: parsed.data.plan, billingInterval: parsed.data.interval, ...consentMetadata },
       },
     });
     if (!session.url) return NextResponse.json({ error: "Stripe did not return a checkout URL." }, { status: 502 });
