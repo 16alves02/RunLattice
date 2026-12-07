@@ -1,0 +1,37 @@
+name: Temporary consent UI validation
+
+on:
+  push:
+    branches:
+      - legal/audit-2026-12-05
+    paths:
+      - ".github/workflows/temporary-consent-validation.yml"
+      - "src/components/cookie-consent.tsx"
+      - "src/app/globals.css"
+      - "LEGAL.md"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Production build
+        run: npm run build
