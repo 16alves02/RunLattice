@@ -445,3 +445,11 @@ Evidência direta:
 - A página consulta os Stripe Price IDs ativos e só disponibiliza preços EUR com recorrência compatível. Deixou de apresentar os valores comerciais como se fossem necessariamente os preços ativos no Stripe.
 - **Bloqueio intencional:** checkout permanece indisponível até existir uma versão revista (`BILLING_TERMS_VERSION`) e um URL HTTPS publicado (`TERMS_OF_SERVICE_URL`). Não foram publicados termos nem ativado billing live.
 - Foram adicionados testes unitários à configuração/validação da versão dos termos e à elegibilidade dos preços Stripe (ativo, EUR, montante positivo inteiro e intervalo exato mensal/anual). A rota usa a mesma função testada antes de criar a Checkout Session. **Execução de testes/build ainda não confirmada** nesta sessão; não declarar esta alteração validada.
+
+
+## Atualização de implementação — 2026-12-07
+
+- No branch `legal/audit-2026-12-05`, os botões “Reject optional” e “Allow analytics” passaram a usar a mesma classe visual (`btn-quiet`), removendo a diferença de destaque entre rejeitar e aceitar.
+- Ambos têm agora altura mínima de 44 px e, em ecrãs pequenos, ocupam colunas iguais no layout existente.
+- Esta alteração corrige a assimetria de apresentação identificada no ponto 4/18 ao nível do código. O ponto **não fica ainda conforme**: falta validar a interface em browser/dispositivo e confirmar por captura de rede que a rejeição impede todos os pedidos de analytics.
+- Os rascunhos legais continuam sem publicação; não houve deploy nem ativação de analytics.
