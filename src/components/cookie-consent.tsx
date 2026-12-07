@@ -31,6 +31,6 @@ export function CookieConsent() {
   if (consent !== null) return <button type="button" className="consent-settings" onClick={() => setConsent(null)} aria-label="Change privacy preferences">Privacy settings</button>;
   return <aside className="consent-banner" aria-label="Privacy preferences" role="region">
     <div><strong>Privacy preferences</strong><p>Essential storage keeps your account secure. Optional analytics remain off unless you allow them.</p></div>
-    <div className="consent-actions"><button type="button" className="btn btn-quiet" onClick={() => choose("rejected")}>Reject optional</button><button type="button" className="btn btn-primary" onClick={() => choose("accepted")}>Allow analytics</button></div>
+    <div className="consent-actions"><button type="button" className="btn btn-quiet" onClick={() => choose("rejected")}>Reject optional</button><button type="button" className="btn btn-quiet" onClick={() => choose("accepted")}>Allow analytics</button></div>
   </aside>;
 }
