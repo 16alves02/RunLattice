@@ -1,3 +1,6 @@
+# Local development only. Do not use this file in production.
+# Set POSTGRES_PASSWORD and REDIS_PASSWORD in a local .env file (see
+# .env.example) before starting. Ports are bound to localhost only.
 services:
   postgres:
     image: postgres:16-alpine
@@ -5,9 +8,9 @@ services:
     environment:
       POSTGRES_DB: runlattice
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local .env file}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - runlattice-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -18,10 +21,13 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in your local .env file}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in your local .env file}"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10

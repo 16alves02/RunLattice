@@ -6,12 +6,28 @@ import { verifyWebhookSignature } from "@/lib/webhook-signature";
 import { workflowRunInputSchema } from "@/lib/validation";
 import { createQuotaBoundWorkflowRun } from "@/lib/run-quota";
 import { readBoundedRequestBody } from "@/lib/read-bounded-body";
+import { consumeRateLimit, getClientIp, tooManyRequestsResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ workflowId: string }> };
 
+// Every authentication failure returns the same response so callers cannot
+// distinguish an unknown workflow from a bad signature. The distinct reason
+// is recorded in server logs only.
+function invalidWebhookRequest(reason: string, workflowId: string) {
+  console.warn(`[webhook] Rejected delivery reason=${reason} workflowId=${workflowId}`);
+  return NextResponse.json({ error: "Invalid webhook request." }, { status: 401 });
+}
+
 export async function POST(request: Request, context: RouteContext) {
   const { workflowId } = await context.params;
+
+  const rateLimit = await consumeRateLimit(prisma, {
+    key: `webhook:${getClientIp(request)}:${workflowId}`,
+    limit: 60,
+  });
+  if (!rateLimit.allowed) return tooManyRequestsResponse(rateLimit.retryAfterSeconds);
+
   const bodyResult = await readBoundedRequestBody(request, 32_768);
   if (!bodyResult.ok) {
     return NextResponse.json(
@@ -37,8 +53,11 @@ export async function POST(request: Request, context: RouteContext) {
       where: { id: workflowId, status: "ACTIVE", triggerType: "WEBHOOK" },
       select: { id: true, organizationId: true, webhookSecretCiphertext: true },
     });
-    if (!workflow?.organizationId || !workflow.webhookSecretCiphertext) {
-      return NextResponse.json({ error: "Webhook endpoint is unavailable." }, { status: 404 });
+    if (!workflow?.organizationId) {
+      return invalidWebhookRequest("unknown_or_inactive_workflow", workflowId);
+    }
+    if (!workflow.webhookSecretCiphertext) {
+      return invalidWebhookRequest("missing_webhook_secret", workflowId);
     }
 
     let secret: string;
@@ -48,11 +67,11 @@ export async function POST(request: Request, context: RouteContext) {
         `${workflow.organizationId}:workflow-webhook:${workflow.id}`,
       );
     } catch {
-      return NextResponse.json({ error: "Webhook endpoint is not configured." }, { status: 503 });
+      return invalidWebhookRequest("secret_decrypt_failed", workflowId);
     }
 
     const deliveryId = request.headers.get("x-runlattice-delivery-id");
-    if (!deliveryId) return NextResponse.json({ error: "A unique x-runlattice-delivery-id header is required." }, { status: 400 });
+    if (!deliveryId) return invalidWebhookRequest("missing_delivery_id", workflowId);
 
     const valid = verifyWebhookSignature({
       secret,
@@ -61,7 +80,7 @@ export async function POST(request: Request, context: RouteContext) {
       signature: request.headers.get("x-runlattice-signature"),
       rawBody,
     });
-    if (!valid) return NextResponse.json({ error: "Invalid or expired webhook signature." }, { status: 401 });
+    if (!valid) return invalidWebhookRequest("invalid_signature", workflowId);
 
     const quota = await createQuotaBoundWorkflowRun({
       organizationId: workflow.organizationId,

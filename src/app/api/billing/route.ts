@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 import { getAppOrigin, getStripe } from "@/lib/stripe";
 import { readBoundedJsonRequest } from "@/lib/read-bounded-body";
+import { consumeRateLimit, tooManyRequestsResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 const requestSchema = z.discriminatedUnion("action", [
@@ -17,6 +18,14 @@ export async function POST(request: Request) {
   if (!canManageWorkspace(access.context.role)) {
     return NextResponse.json({ error: "Workspace owner or administrator permission required." }, { status: 403 });
   }
+
+  // Note: /api/billing/webhook is deliberately not rate limited here, so
+  // Stripe event retries are never throttled.
+  const rateLimit = await consumeRateLimit(prisma, {
+    key: `billing:${access.context.organizationId}:${access.context.userId}`,
+    limit: 10,
+  });
+  if (!rateLimit.allowed) return tooManyRequestsResponse(rateLimit.retryAfterSeconds);
 
   const bodyResult = await readBoundedJsonRequest(request, 8_192);
   if (!bodyResult.ok) return NextResponse.json({ error: "Invalid or oversized billing request." }, { status: bodyResult.reason === "too_large" ? 413 : 400 });

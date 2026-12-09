@@ -9,6 +9,11 @@ const publicPaths = [
   "/two-factor",
   "/api/auth",
   "/api/health",
+  // Webhook receivers authenticate each request themselves (Stripe signature
+  // verification and HMAC-signed workflow deliveries), so they must stay
+  // reachable without a session cookie.
+  "/api/billing/webhook",
+  "/api/webhooks",
 ];
 
 export function isPublicPath(pathname: string) {

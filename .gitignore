@@ -1,0 +1,24 @@
+# Environment files - never commit real secrets. Only .env.example is tracked.
+.env*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+.next/
+out/
+dist/
+build/
+coverage/
+
+# Logs and local databases
+*.log
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Local tooling and OS files
+.DS_Store
+.vercel/
+*.tsbuildinfo
+next-env.d.ts

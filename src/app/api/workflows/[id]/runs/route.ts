@@ -5,6 +5,7 @@ import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 import { workflowRunInputSchema } from "@/lib/validation";
 import { createQuotaBoundWorkflowRun } from "@/lib/run-quota";
 import { readBoundedRequestBody } from "@/lib/read-bounded-body";
+import { consumeRateLimit, tooManyRequestsResponse } from "@/lib/rate-limit";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -14,6 +15,12 @@ export async function POST(request: Request, context: RouteContext) {
   if (!canManageWorkspace(access.context.role)) {
     return NextResponse.json({ error: "Workspace administrator permission required." }, { status: 403 });
   }
+
+  const rateLimit = await consumeRateLimit(prisma, {
+    key: `runs:${access.context.organizationId}:${access.context.userId}`,
+    limit: 30,
+  });
+  if (!rateLimit.allowed) return tooManyRequestsResponse(rateLimit.retryAfterSeconds);
 
   const { id } = await context.params;
   let input: Record<string, unknown> = {};
