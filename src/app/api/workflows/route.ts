@@ -26,13 +26,21 @@ export async function GET(request: Request) {
   if (access.response) return access.response;
 
   try {
+    const cursor = new URL(request.url).searchParams.get("cursor");
+    if (cursor && !/^[a-zA-Z0-9_-]{1,64}$/.test(cursor)) {
+      return NextResponse.json({ error: "Invalid workflow cursor." }, { status: 400 });
+    }
     const workflows = await prisma.workflow.findMany({
       where: { organizationId: access.context.organizationId },
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: 51,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: { ...workflowSelect, _count: { select: { runs: true } } },
     });
+    const page = workflows.slice(0, 50);
     return NextResponse.json({
-      data: workflows.map(({ _count, ...workflow }) => ({ ...workflow, runs: _count.runs })),
+      data: page.map(({ _count, ...workflow }) => ({ ...workflow, runs: _count.runs })),
+      nextCursor: workflows.length > 50 ? page[page.length - 1]?.id ?? null : null,
     });
   } catch (error) {
     console.error("Unable to list workflows:", error instanceof Error ? error.message : "Unknown error");
