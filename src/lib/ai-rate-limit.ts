@@ -5,7 +5,8 @@ type RateLimitDatabase = {
 };
 
 const WINDOW_MS = 60_000;
-const DEFAULT_USER_LIMIT = 5;
+const DEFAULT_USER_LIMIT = 10;
+const DEFAULT_IP_LIMIT = 10;
 const DEFAULT_WORKSPACE_LIMIT = 30;
 
 function readLimit(value: string | undefined, fallback: number) {
@@ -45,11 +46,17 @@ async function incrementWindow(database: RateLimitDatabase, key: string, now: nu
  */
 export async function consumeAIRequestRateLimit(
   database: RateLimitDatabase,
-  input: { organizationId: string; userId: string; now?: number },
+  input: { organizationId: string; userId: string; ip: string; now?: number },
 ) {
   const now = input.now ?? Date.now();
+  const ipLimit = readLimit(process.env.AI_RATE_LIMIT_PER_IP, DEFAULT_IP_LIMIT);
   const userLimit = readLimit(process.env.AI_RATE_LIMIT_PER_USER, DEFAULT_USER_LIMIT);
   const workspaceLimit = readLimit(process.env.AI_RATE_LIMIT_PER_WORKSPACE, DEFAULT_WORKSPACE_LIMIT);
+  const ipKey = `runlattice:ai:ip:${opaqueKey(input.ip || "unknown")}`;
+  const ipCount = await incrementWindow(database, ipKey, now);
+  if (ipCount > ipLimit) {
+    return { allowed: false as const, scope: "ip" as const, limit: ipLimit };
+  }
   const userKey = `runlattice:ai:user:${opaqueKey(input.organizationId + ":" + input.userId)}`;
   const workspaceKey = `runlattice:ai:workspace:${opaqueKey(input.organizationId)}`;
 
