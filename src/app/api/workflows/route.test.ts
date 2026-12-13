@@ -70,6 +70,32 @@ describe("/api/workflows", () => {
     expect(query.select).toBeDefined();
     expect(query.select).not.toHaveProperty("webhookSecretCiphertext");
     expect(query.include).toBeUndefined();
+    expect(query.take).toBe(51);
+    expect(query.orderBy).toEqual([{ updatedAt: "desc" }, { id: "desc" }]);
+  });
+
+  it("paginates workflow results with a bounded cursor query", async () => {
+    findMany.mockResolvedValue(Array.from({ length: 51 }, (_, index) => ({
+      ...safeRow,
+      id: `workflow-${index + 1}`,
+      _count: { runs: index },
+    })));
+
+    const response = await GET(new Request("http://localhost/api/workflows?cursor=workflow-previous"));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data).toHaveLength(50);
+    expect(body.nextCursor).toBe("workflow-50");
+    const query = findMany.mock.calls[0][0];
+    expect(query.cursor).toEqual({ id: "workflow-previous" });
+    expect(query.skip).toBe(1);
+    expect(query.take).toBe(51);
+  });
+
+  it("rejects malformed pagination cursors", async () => {
+    const response = await GET(new Request("http://localhost/api/workflows?cursor=%3Cscript%3E"));
+    expect(response.status).toBe(400);
+    expect(findMany).not.toHaveBeenCalled();
   });
 
   it("creates a workflow without exposing webhook secret ciphertext", async () => {
