@@ -21,6 +21,8 @@ export function Dashboard() {
   const [recentRuns, setRecentRuns] = useState<RecentRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -32,6 +34,7 @@ export function Dashboard() {
         if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Workflows could not be loaded.");
         if (!Array.isArray(result.data)) throw new Error("The workflow API returned an unexpected response.");
         setWorkflows(result.data as WorkflowSummary[]);
+        setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
       } catch (error) {
         if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : "Workflows could not be loaded.");
       } finally {
@@ -53,6 +56,24 @@ export function Dashboard() {
     void loadRecentRuns();
     return () => controller.abort();
   }, []);
+
+  async function loadMoreWorkflows() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const response = await fetch(`/api/workflows?cursor=${encodeURIComponent(nextCursor)}`);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(result.data)) {
+        throw new Error(typeof result.error === "string" ? result.error : "More workflows could not be loaded.");
+      }
+      setWorkflows((current) => [...current, ...(result.data as WorkflowSummary[])]);
+      setNextCursor(typeof result.nextCursor === "string" ? result.nextCursor : null);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "More workflows could not be loaded.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const filteredWorkflows = useMemo(
     () => workflows.filter((workflow) => workflow.name.toLowerCase().includes(query.toLowerCase())),
@@ -77,6 +98,7 @@ export function Dashboard() {
         {!loading && filteredWorkflows.length === 0 && <tr><td colSpan={6}><div className="empty-state">{loadError ? "Workflow data is unavailable." : query ? `No workflows match “${query}”.` : "No workflows yet. Create your first workflow to get started."}</div></td></tr>}
         {loading && <tr><td colSpan={6}><div className="empty-state">Loading workflows…</div></td></tr>}
       </tbody></table></div>
+      {nextCursor && <div style={{ display: "flex", justifyContent: "center", padding: 14 }}><button type="button" className="btn btn-quiet" onClick={() => void loadMoreWorkflows()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Load more workflows"}</button></div>}
     </section>
     <div className="bottom-grid"><section className="panel"><div className="panel-heading"><div><div className="panel-title">Recent activity</div><div className="panel-subtitle">Latest records stored in PostgreSQL</div></div><Link href="/runs" className="btn btn-quiet">Execution history <ArrowRight size={13}/></Link></div><div className="activity-list">{recentRuns.map((run) => <div className="activity-item" key={run.id}><span className="activity-dot" style={{ background: run.status === "SUCCEEDED" ? "#83d3a1" : run.status === "FAILED" ? "#ef8585" : "#ffb86b" }}/><div style={{ flex: 1 }}><div className="activity-title">{run.workflow}</div><div className="activity-meta">{run.executionMode === "SIMULATED" ? "Simulation" : "Run"} {run.status.toLowerCase()}{run.error ? ` · ${run.error}` : ""}</div></div><div className="activity-meta" style={{ whiteSpace: "nowrap" }}>{new Date(run.createdAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</div></div>)}{recentRuns.length === 0 && <div className="empty-state">No execution records yet.</div>}</div></section>
       <section className="panel"><div className="panel-heading"><div><div className="panel-title">Quick actions</div><div className="panel-subtitle">Keep your work moving</div></div></div><div className="quick-list"><Link href="/workflows/new" className="quick-action"><span className="quick-icon"><Plus size={16}/></span><span><span className="quick-title" style={{ display: "block" }}>Build a workflow</span><span className="quick-description" style={{ display: "block" }}>Start with a trigger and add steps</span></span><ArrowRight size={14} style={{ marginLeft: "auto", color: "var(--muted)" }}/></Link><Link href="/workflows" className="quick-action"><span className="quick-icon"><GitBranch size={16}/></span><span><span className="quick-title" style={{ display: "block" }}>Explore automations</span><span className="quick-description" style={{ display: "block" }}>Review saved workflow definitions</span></span><ArrowRight size={14} style={{ marginLeft: "auto", color: "var(--muted)" }}/></Link></div></section></div>
