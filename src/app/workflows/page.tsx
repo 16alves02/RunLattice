@@ -27,6 +27,7 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
     runs: number;
   }> = [];
   let serviceUnavailable = false;
+  let nextCursor: string | null = null;
 
   try {
     const records = await prisma.workflow.findMany({
@@ -45,7 +46,7 @@ export default async function WorkflowsPage({ searchParams }: { searchParams: Pr
       },
     });
     const pageRecords = records.slice(0, 50);
-    var nextCursor = records.length > 50 ? pageRecords[pageRecords.length - 1]?.id ?? null : null;
+    nextCursor = records.length > 50 ? pageRecords[pageRecords.length - 1]?.id ?? null : null;
     workflows = pageRecords.map(({ _count, ...workflow }) => ({
       id: workflow.id,
       name: workflow.name,
