@@ -32,7 +32,7 @@ export function getAIUsageLimits(): AIUsageLimits {
   return {
     monthlyRequests: nonNegativeInteger(process.env.AI_MONTHLY_REQUEST_LIMIT, DEFAULT_LIMITS.monthlyRequests),
     monthlyCredits: nonNegativeInteger(process.env.AI_MONTHLY_CREDIT_LIMIT, DEFAULT_LIMITS.monthlyCredits),
-    monthlyTokens: nonNegativeInteger(process.env.AI_MONTHLY_TOKEN_LIMIT, DEFAULT_LIMITS.monthlyTokens),
+    monthlyTokens: nonNegativeInteger(process.env.AI_MONTHLY_TEXT_UNITS_LIMIT, DEFAULT_LIMITS.monthlyTokens),
   };
 }
 
