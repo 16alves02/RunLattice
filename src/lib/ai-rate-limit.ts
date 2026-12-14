@@ -7,7 +7,7 @@ type RateLimitDatabase = {
 const WINDOW_MS = 60_000;
 const DEFAULT_USER_LIMIT = 10;
 const DEFAULT_IP_LIMIT = 10;
-const DEFAULT_WORKSPACE_LIMIT = 30;
+const DEFAULT_WORKSPACE_LIMIT = 10;
 
 function readLimit(value: string | undefined, fallback: number) {
   const parsed = Number(value);
@@ -42,7 +42,8 @@ async function incrementWindow(database: RateLimitDatabase, key: string, now: nu
 
 /**
  * Atomic fixed-window limits backed by the existing PostgreSQL RateLimit
- * table. Keys are hashed so raw workspace/user identifiers are not stored.
+ * table. Keys are hashed so raw IP/workspace/user identifiers are not stored.
+ * Database errors propagate, so AI execution cannot bypass the limiter.
  */
 export async function consumeAIRequestRateLimit(
   database: RateLimitDatabase,
