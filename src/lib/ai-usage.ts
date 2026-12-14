@@ -18,21 +18,21 @@ export interface AIUsageReservation {
 }
 
 const DEFAULT_LIMITS: AIUsageLimits = {
-  monthlyRequests: 1_000,
-  monthlyCredits: 1_200,
-  monthlyTokens: 2_400_000,
+  monthlyRequests: 0,
+  monthlyCredits: 0,
+  monthlyTokens: 0,
 };
 
-function positiveInteger(value: string | undefined, fallback: number) {
+function nonNegativeInteger(value: string | undefined, fallback: number) {
   const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
 export function getAIUsageLimits(): AIUsageLimits {
   return {
-    monthlyRequests: positiveInteger(process.env.AI_MONTHLY_REQUEST_LIMIT, DEFAULT_LIMITS.monthlyRequests),
-    monthlyCredits: positiveInteger(process.env.AI_MONTHLY_CREDIT_LIMIT, DEFAULT_LIMITS.monthlyCredits),
-    monthlyTokens: positiveInteger(process.env.AI_MONTHLY_TOKEN_LIMIT, DEFAULT_LIMITS.monthlyTokens),
+    monthlyRequests: nonNegativeInteger(process.env.AI_MONTHLY_REQUEST_LIMIT, DEFAULT_LIMITS.monthlyRequests),
+    monthlyCredits: nonNegativeInteger(process.env.AI_MONTHLY_CREDIT_LIMIT, DEFAULT_LIMITS.monthlyCredits),
+    monthlyTokens: nonNegativeInteger(process.env.AI_MONTHLY_TEXT_UNITS_LIMIT, DEFAULT_LIMITS.monthlyTokens),
   };
 }
 
