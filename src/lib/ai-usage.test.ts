@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   estimateReservedTokens,
+  getAIUsageLimits,
   getUsagePeriodStart,
   getAIModelCreditCost,
   markAIUsageFailed,
@@ -27,6 +28,33 @@ function createDatabase(reservationCount = 1) {
 }
 
 describe("workspace AI usage accounting", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("treats a zero monthly budget as an explicit pause", () => {
+    vi.stubEnv("AI_MONTHLY_REQUEST_LIMIT", "0");
+    vi.stubEnv("AI_MONTHLY_CREDIT_LIMIT", "0");
+    vi.stubEnv("AI_MONTHLY_TEXT_UNITS_LIMIT", "0");
+    expect(getAIUsageLimits()).toEqual({ monthlyRequests: 0, monthlyCredits: 0, monthlyTokens: 0 });
+  });
+
+  it("does not reserve platform-funded AI usage when the monthly budget is zero", async () => {
+    vi.stubEnv("AI_MONTHLY_REQUEST_LIMIT", "0");
+    vi.stubEnv("AI_MONTHLY_CREDIT_LIMIT", "0");
+    vi.stubEnv("AI_MONTHLY_TEXT_UNITS_LIMIT", "0");
+    const { database, transaction } = createDatabase();
+    const result = await reserveAIUsage(database as never, {
+      organizationId: "workspace-1",
+      userId: "user-1",
+      provider: "openai",
+      model: "test-model",
+      reservedTokens: 2_000,
+      limits: getAIUsageLimits(),
+    });
+    expect(result).toBeNull();
+    expect(transaction.aiWorkspaceUsage.upsert).not.toHaveBeenCalled();
+    expect(transaction.aiUsageEvent.create).not.toHaveBeenCalled();
+  });
+
   it("uses a UTC monthly bucket", () => {
     expect(getUsagePeriodStart(new Date("2026-11-05T17:00:00.000Z")).toISOString())
       .toBe("2026-11-01T00:00:00.000Z");

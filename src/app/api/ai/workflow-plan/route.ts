@@ -24,6 +24,7 @@ import {
 } from "@/lib/ai-usage";
 import { canManageWorkspace, getRequestWorkspace } from "@/lib/workspace";
 import { consumeAIRequestRateLimit } from "@/lib/ai-rate-limit";
+import { getClientIp } from "@/lib/rate-limit";
 import { getWorkspaceEntitlements } from "@/lib/billing";
 import { decryptSecret } from "@/lib/secrets";
 import { readBoundedRequestBody } from "@/lib/read-bounded-body";
@@ -103,6 +104,7 @@ export async function POST(request: Request) {
     const rateLimit = await consumeAIRequestRateLimit(prisma, {
       organizationId: access.context.organizationId,
       userId: access.context.userId,
+      ip: getClientIp(request),
     });
     if (!rateLimit.allowed) {
       return NextResponse.json(
