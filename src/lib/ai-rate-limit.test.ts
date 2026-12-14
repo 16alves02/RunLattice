@@ -54,6 +54,31 @@ describe("AI request rate limiting", () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
+  it("uses the 10 requests/minute defaults for users and workspaces", async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce([{ count: 10 }])
+      .mockResolvedValueOnce([{ count: 10 }]);
+    const result = await consumeAIRequestRateLimit(
+      { $queryRawUnsafe: query },
+      { organizationId: "workspace-1", userId: "user-1", now: 1_800_000_000_000 },
+    );
+
+    expect(result).toEqual({ allowed: true });
+    const blockedUser = vi.fn().mockResolvedValue([{ count: 11 }]);
+    await expect(consumeAIRequestRateLimit(
+      { $queryRawUnsafe: blockedUser },
+      { organizationId: "workspace-1", userId: "user-1", now: 1_800_000_000_000 },
+    )).resolves.toEqual({ allowed: false, scope: "user", limit: 10 });
+  });
+
+  it("fails closed when the database cannot check the limit", async () => {
+    const query = vi.fn().mockRejectedValue(new Error("database unavailable"));
+    await expect(consumeAIRequestRateLimit(
+      { $queryRawUnsafe: query },
+      { organizationId: "workspace-1", userId: "user-1", now: 1_800_000_000_000 },
+    )).rejects.toThrow("database unavailable");
+  });
+
   it("resets an expired window atomically in PostgreSQL", async () => {
     const query = vi.fn().mockResolvedValue([{ count: 1 }]);
     await consumeAIRequestRateLimit(
