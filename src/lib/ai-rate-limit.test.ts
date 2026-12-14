@@ -65,6 +65,34 @@ describe("AI request rate limiting", () => {
     expect(query).toHaveBeenCalledTimes(3);
   });
 
+
+  it("uses the 10 requests/minute defaults for IP, user and workspace", async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce([{ count: 10 }])
+      .mockResolvedValueOnce([{ count: 10 }])
+      .mockResolvedValueOnce([{ count: 10 }]);
+    const result = await consumeAIRequestRateLimit({ $queryRawUnsafe: query }, input);
+    expect(result).toEqual({ allowed: true });
+    expect(query).toHaveBeenCalledTimes(3);
+
+    const blockedIp = vi.fn().mockResolvedValue([{ count: 11 }]);
+    await expect(consumeAIRequestRateLimit({ $queryRawUnsafe: blockedIp }, input))
+      .resolves.toEqual({ allowed: false, scope: "ip", limit: 10 });
+
+    const blockedWorkspace = vi.fn()
+      .mockResolvedValueOnce([{ count: 1 }])
+      .mockResolvedValueOnce([{ count: 1 }])
+      .mockResolvedValueOnce([{ count: 11 }]);
+    await expect(consumeAIRequestRateLimit({ $queryRawUnsafe: blockedWorkspace }, input))
+      .resolves.toEqual({ allowed: false, scope: "workspace", limit: 10 });
+  });
+
+  it("fails closed when PostgreSQL cannot verify the AI limit", async () => {
+    const query = vi.fn().mockRejectedValue(new Error("database unavailable"));
+    await expect(consumeAIRequestRateLimit({ $queryRawUnsafe: query }, input))
+      .rejects.toThrow("database unavailable");
+  });
+
   it("resets an expired window atomically in PostgreSQL", async () => {
     const query = vi.fn()
       .mockResolvedValueOnce([{ count: 1 }])
