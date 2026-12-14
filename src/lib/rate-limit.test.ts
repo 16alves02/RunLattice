@@ -48,14 +48,16 @@ describe("generic fixed-window rate limiting", () => {
     expect(query.mock.calls[0][4]).toBe(BigInt(1_799_999_990_000));
   });
 
-  it("fails open when the limiter query errors", async () => {
+  it("fails closed when the limiter query errors", async () => {
     const query = vi.fn().mockRejectedValue(new Error("database unavailable"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const result = await consumeRateLimit(
       { $queryRawUnsafe: query },
       { key: "health:203.0.113.7", limit: 60, now: 1_800_000_000_000 },
     );
 
-    expect(result).toEqual({ allowed: true, limit: 60, count: 0 });
+    expect(result).toEqual({ allowed: false, limit: 60, count: 61, retryAfterSeconds: 60 });
+    log.mockRestore();
   });
 
   it("builds a 429 response with a Retry-After header", async () => {
