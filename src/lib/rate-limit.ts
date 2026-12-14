@@ -62,8 +62,13 @@ export async function consumeRateLimit(
       BigInt(now - windowMs),
     );
   } catch (error) {
-    console.error("Rate limit check failed, allowing request:", error instanceof Error ? error.message : "Unknown error");
-    return { allowed: true, limit: input.limit, count: 0 };
+    console.error("Rate limit check failed; rejecting request:", error instanceof Error ? error.message : "Unknown error");
+    return {
+      allowed: false,
+      limit: input.limit,
+      count: input.limit + 1,
+      retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000)),
+    };
   }
 
   const count = rows[0]?.count ?? 0;
