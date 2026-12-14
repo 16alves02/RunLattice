@@ -33,14 +33,14 @@ describe("workspace AI usage accounting", () => {
   it("treats a zero monthly budget as an explicit pause", () => {
     vi.stubEnv("AI_MONTHLY_REQUEST_LIMIT", "0");
     vi.stubEnv("AI_MONTHLY_CREDIT_LIMIT", "0");
-    vi.stubEnv("AI_MONTHLY_TOKEN_LIMIT", "0");
+    vi.stubEnv("AI_MONTHLY_TEXT_UNITS_LIMIT", "0");
     expect(getAIUsageLimits()).toEqual({ monthlyRequests: 0, monthlyCredits: 0, monthlyTokens: 0 });
   });
 
   it("does not reserve platform-funded AI usage when the monthly budget is zero", async () => {
     vi.stubEnv("AI_MONTHLY_REQUEST_LIMIT", "0");
     vi.stubEnv("AI_MONTHLY_CREDIT_LIMIT", "0");
-    vi.stubEnv("AI_MONTHLY_TOKEN_LIMIT", "0");
+    vi.stubEnv("AI_MONTHLY_TEXT_UNITS_LIMIT", "0");
     const { database, transaction } = createDatabase();
     const result = await reserveAIUsage(database as never, {
       organizationId: "workspace-1",
