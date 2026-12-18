@@ -38,6 +38,16 @@ Os fluxos gerados por IA são rascunhos. Têm de ser revistos e guardados pelo u
 - Testes unitários Vitest para validação de fluxos, execução, encriptação de credenciais, configuração de triggers, assinaturas de webhooks e regras de subscrição.
 - Testes de integração PostgreSQL/Redis que cobrem webhooks assinados, assinaturas inválidas, rejeição de repetições, ciclo de vida do agendador e tratamento de falhas pelo worker real.
 
+## Decisões principais e porquê
+
+- **Planos de IA são rascunhos, nunca ações:** um workflow gerado tem de ser revisto e guardado pelo utilizador antes de qualquer execução.
+- **Credenciais cifradas em repouso:** os tokens de integração usam AES-256-GCM e nunca são devolvidos pela API.
+- **Webhooks assinados com proteção contra repetição:** os triggers verificam assinatura HMAC-SHA256 e janela temporal.
+- **Sem repetições silenciosas de ações não idempotentes:** se um envio falhar por timeout, o resultado é desconhecido e a execução é marcada como falhada, em vez de arriscar duplicados.
+- **Catálogo de integrações honesto:** fornecedores não implementados estão marcados como planeados, não como funcionais.
+
+Não existe atualmente uma demo pública; o projeto corre localmente com os passos abaixo enquanto a publicação é refeita.
+
 ## Limites atuais de execução
 
 O worker suporta atualmente execuções manuais, por webhook assinado e por agendamento cron, com exatamente um trigger e, no máximo, um nó de condição. Os nós de condição avaliam os dados de entrada e encaminham a execução por um ramo verdadeiro ou falso; apenas o percurso selecionado é executado.

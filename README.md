@@ -38,6 +38,16 @@ AI-generated workflows are drafts. They must be reviewed and saved by the user; 
 - Vitest unit tests for workflow validation, execution paths, credential encryption, trigger configuration, webhook signatures and subscription entitlement rules.
 - PostgreSQL/Redis integration tests covering signed webhook acceptance, invalid signatures, replay rejection, scheduler lifecycle and the real worker's failure handling.
 
+## Key decisions and why
+
+- **AI plans are drafts, never actions:** a generated workflow must be reviewed and saved by the user before anything runs. Automation that acts without review is how small mistakes become expensive ones.
+- **Credentials encrypted at rest:** integration tokens use AES-256-GCM with a workspace-scoped key and are never returned by the API, because a workflow tool holds keys to other people's systems.
+- **Signed webhooks with replay protection:** inbound triggers verify an HMAC-SHA256 signature and a timestamp window, so a captured request cannot be reused later.
+- **No silent retries of non-idempotent actions:** if a send or append times out, the outcome is unknown, so the run is marked failed instead of risking a duplicate message or row.
+- **Honest integration catalog:** providers that are not implemented are marked as planned in the interface, not presented as working.
+
+There is currently no public live demo; the project runs locally with the steps below while deployment is being reworked.
+
 ## Current execution limits
 
 The worker currently supports manual, signed-webhook and cron-scheduled runs with exactly one trigger and at most one condition node. Condition nodes evaluate input data and route execution through an explicit true or false branch; only the selected path runs. Live external actions are limited to the operations explicitly marked available in the integration catalog: Discord message, Slack message, Gmail send email, Google Sheets read/append, and secured HTTP request. Other providers, triggers and actions are not implemented. Arbitrary code execution is not supported.
