@@ -34,16 +34,21 @@ Do not paste credentials into GitHub, source code or chat. Rotate any password t
 
 ### Existing Supabase database baseline
 
-The existing Supabase database was provisioned before Prisma's migration metadata table existed. The production Worker start command therefore uses:
+The existing Supabase database was provisioned before Prisma's migration metadata table existed. Keep schema changes separate from the persistent Worker lifecycle.
 
-npm run worker:start
+Run the controlled migration command as a one-off release operation, using the exact commit being released and the production DATABASE_URL and DIRECT_URL:
+
+npm run db:release
 
 This runs:
 1. db:baseline — verifies the existing public schema contains the expected application tables and marks the 12 already-applied historical Prisma migrations as applied. The script is idempotent and can resume after a partial baseline.
-2. db:deploy — applies any pending Prisma migrations, including workspace billing.
-3. worker — starts the persistent BullMQ worker.
+2. db:deploy — applies pending Prisma migrations.
 
-Do not run the baseline script against an empty local database. For a fresh database, use npx prisma migrate deploy directly after provisioning it.
+The persistent Worker start command is only:
+
+npm run worker:start
+
+It starts the BullMQ worker and does not apply database migrations. Do not run the baseline script against an empty database. For a freshly provisioned database, run npm run db:deploy as a separate release operation after provisioning it.
 
 ## Required environment variables
 
@@ -52,7 +57,7 @@ Configure secrets separately in each environment. Never expose server secrets th
 | Variable | Web | Worker | Purpose |
 | --- | --- | --- | --- |
 | DATABASE_URL | Required | Required | PostgreSQL runtime connection |
-| DIRECT_URL | Required for release/migrations | Required for worker:start | Session pooler connection for Prisma Migrate |
+| DIRECT_URL | Required for release/migrations | Required for one-off release migrations | Session pooler connection for Prisma Migrate |
 | REDIS_URL | Required | Required | Redis/BullMQ |
 | BETTER_AUTH_SECRET | Required | Not required | Session signing secret |
 | BETTER_AUTH_URL | Required | Not required | Canonical HTTPS origin |
@@ -80,9 +85,10 @@ Automatic Stripe Tax is disabled by default. Configure tax registrations and obt
 1. Provision PostgreSQL and Redis with secure network access.
 2. Configure all required variables in Railway Web and Worker.
 3. Confirm that the exact Git commit has passed TypeScript, ESLint, unit tests, PostgreSQL/Redis integration tests, database migration tests and production build.
-4. For the existing Supabase database, run npm run worker:start once the approved commit is deployed. It safely baselines historical migrations, applies pending migrations and starts the worker. For a fresh database, run npx prisma migrate deploy.
-5. Deploy Web from the same verified commit and confirm /api/health returns status=ok with checks.database=ok, checks.redis=ok and checks.worker=ok. The worker check requires a heartbeat newer than 90 seconds.
-6. Confirm Worker logs show PostgreSQL connection established and the worker is processing the queue. Confirm Redis is online.
+4. Before deploying application services, run npm run db:release as a one-off operation from the exact approved commit, with production DATABASE_URL and DIRECT_URL. This baselines the existing schema and applies pending migrations. For a freshly provisioned database, run npm run db:deploy instead.
+5. Deploy Web and Worker from the same verified commit. The Worker start command must remain npm run worker:start; it must not run migrations.
+6. Confirm /api/health returns status=ok with checks.database=ok, checks.redis=ok and checks.worker=ok. The worker check requires a heartbeat newer than 90 seconds.
+7. Confirm Worker logs show PostgreSQL connection established and the worker is processing the queue. Confirm Redis is online.
 7. Test sign-up, verification email, sign-in, session persistence, sign-out, password reset and workspace isolation.
 8. Test real workflows in the preview environment using a controlled Discord destination and a dedicated HTTPS test API. For HTTP actions, verify the configured origin/base-path boundary, API-key secrecy, redirect and private-IP blocking, timeout and payload limits. Verify manual, signed webhook and scheduled triggers.
 9. Test Stripe Checkout, Customer Portal, subscription lifecycle, failed payment, cancellation, duplicate webhooks and workspace entitlement changes in test mode.
