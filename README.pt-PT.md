@@ -183,11 +183,11 @@ Consulta [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) para a topologia web/worker e 
 
 ## Estado do projeto
 
-O RunLattice é um protótipo de produto de automação em fase inicial, ainda não preparado para produção. A base de autenticação e espaços de trabalho está implementada e a primeira ação externa real está disponível através de webhooks Discord.
+O RunLattice é um protótipo de produto de automação em fase inicial, ainda não preparado para produção. A base de autenticação e espaços de trabalho está implementada e as ações externas para Discord, Slack, Gmail, Google Sheets e pedidos HTTP seguros estão implementadas no código, sujeitas a credenciais dos fornecedores e verificação ponta a ponta numa publicação real. Não existe demo pública.
 
 O planeamento por IA já tem adaptadores de fornecedores, orçamentos por espaço de trabalho, limitação de pedidos e propostas sujeitas a revisão, mas continua desativado por predefinição.
 
-Continuam pendentes integrações adicionais, adaptadores de ações de uso geral, retoma durável de etapas, administração de membros e convites, proteção contra abuso na infraestrutura de publicação, observabilidade de produção, configuração Stripe sandbox, entrega de email transacional verificada, cópias de segurança, revisão legal e revisão de segurança completa. O código de faturação e a integração de email existem, mas as credenciais externas e os testes ponta a ponta ainda não estão completos. Os webhooks de entrada assinados, o agendamento cron e a suite de integração PostgreSQL/Redis da API e worker estão implementados e passam no CI.
+Continuam pendentes integrações adicionais, adaptadores de ações de uso geral, retoma durável de etapas, administração de membros e convites, proteção contra abuso na infraestrutura de publicação, observabilidade de produção, configuração Stripe sandbox, entrega de email transacional verificada, cópias de segurança, revisão legal e revisão de segurança completa. O código de faturação e a integração de email existem, mas as credenciais externas e os testes ponta a ponta ainda não estão completos. Os webhooks de entrada assinados, o agendamento cron e a suite de integração PostgreSQL/Redis da API e worker estão implementados.
 
 ## Roteiro
 
